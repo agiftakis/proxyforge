@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+.task/
+.wails/
+/bin/
+/build/bin/
+/frontend/dist/
+*.exe
+
+# Local secrets: never commit keys, certificates or environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore

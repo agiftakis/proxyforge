@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=My Product
+Comment=A ProxyForge application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/proxyforge.exe %u
+Terminal=false
+Type=Application
+Icon=proxyforge.exe
+Categories=Utility;
+StartupWMClass=proxyforge.exe
+
+ 
