@@ -17,16 +17,17 @@ import (
 const maxStoredBody = 1 << 20 // 1 MB
 
 // captureRoundTripper forwards req and saves it with its response once the
-// response body has been relayed, or as soon as the exchange fails.
+// response body has been relayed, or as soon as the exchange fails. onSaved is
+// then called with the new row.
 //
 // It works here rather than in goproxy's OnResponse hook because goproxy drops
 // Content-Length from any response whose body a hook replaces.
-func captureRoundTripper(store *trafficStore, req *http.Request) goproxy.RoundTripper {
+func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http.Request) goproxy.RoundTripper {
 	e := &exchange{
-		time:   time.Now(),
-		method: req.Method,
-		url:    req.URL.String(),
-		host:   req.URL.Host,
+		timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		method:    req.Method,
+		url:       req.URL.String(),
+		host:      req.URL.Host,
 		// Copied now, as the client sent them: goproxy strips some before forwarding.
 		reqHeader: req.Header.Clone(),
 	}
@@ -38,34 +39,45 @@ func captureRoundTripper(store *trafficStore, req *http.Request) goproxy.RoundTr
 			req.Body = reqBody
 		}
 
-		save := func(resp recording) {
+		// resp.size is only meaningful, and so only stored, if respSizeKnown.
+		save := func(resp recording, respSizeKnown bool) {
 			sent := recording{complete: true}
 			if reqBody != nil {
 				sent = reqBody.recorded()
 			}
 			e.reqBody, e.respBody = sent.body, resp.body
+			e.reqBodySize = sent.size
+			if respSizeKnown {
+				e.respBodySize = &resp.size
+			}
 			e.aborted = !sent.complete || !resp.complete
 			e.truncated = !e.aborted && (sent.capped || resp.capped)
 			if err := store.save(e); err != nil {
 				log.Printf("traffic not saved for %s %s: %v", e.method, e.url, err)
+				return
 			}
+			onSaved(e)
 		}
 
 		resp, err := ctx.Proxy.Tr.RoundTrip(req)
 		if err != nil {
-			save(recording{complete: false})
+			save(recording{complete: false}, false)
 			return nil, err
 		}
-		e.status = resp.StatusCode
+		e.status = &resp.StatusCode
 		e.respHeader = resp.Header.Clone()
 
 		// With no finite body to wait for, save the row now. After a 101 the body is
 		// the raw upgraded connection (e.g. WebSocket), which goproxy needs unwrapped.
-		if resp.Body == http.NoBody || resp.StatusCode == http.StatusSwitchingProtocols || isEventStream(resp) {
-			save(recording{complete: true})
+		if resp.StatusCode == http.StatusSwitchingProtocols || isEventStream(resp) {
+			save(recording{complete: true}, false)
 			return resp, nil
 		}
-		resp.Body = &bodyRecorder{ReadCloser: resp.Body, onClose: save}
+		if resp.Body == http.NoBody {
+			save(recording{complete: true}, true)
+			return resp, nil
+		}
+		resp.Body = &bodyRecorder{ReadCloser: resp.Body, onClose: func(r recording) { save(r, true) }}
 		return resp, nil
 	})
 }
@@ -79,8 +91,9 @@ func isEventStream(resp *http.Response) bool {
 // recording is what was captured of a body.
 type recording struct {
 	body     []byte
-	capped   bool // the body went past maxStoredBody
-	complete bool // the body was read to its end
+	size     int64 // bytes transferred, including any not kept in body
+	capped   bool  // the body went past maxStoredBody
+	complete bool  // the body was read to its end
 }
 
 // bodyRecorder keeps a copy of the start of a body as it streams through.
@@ -91,7 +104,7 @@ type bodyRecorder struct {
 	closeOnce sync.Once
 	mu        sync.Mutex // the transport may still be sending a request body when its response arrives
 	buf       bytes.Buffer
-	capped    bool
+	size      int64 // bytes read so far, not just those kept in buf
 	eof       bool
 }
 
@@ -99,9 +112,8 @@ func (b *bodyRecorder) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	keep := min(n, maxStoredBody-b.buf.Len())
-	b.buf.Write(p[:keep])
-	b.capped = b.capped || keep < n
+	b.size += int64(n)
+	b.buf.Write(p[:min(n, maxStoredBody-b.buf.Len())])
 	b.eof = b.eof || err == io.EOF
 	return n, err
 }
@@ -117,5 +129,10 @@ func (b *bodyRecorder) Close() error {
 func (b *bodyRecorder) recorded() recording {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return recording{body: bytes.Clone(b.buf.Bytes()), capped: b.capped, complete: b.eof}
+	return recording{
+		body:     bytes.Clone(b.buf.Bytes()),
+		size:     b.size,
+		capped:   b.size > int64(b.buf.Len()),
+		complete: b.eof,
+	}
 }

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, keeps the build CGO-free
 )
@@ -17,38 +17,49 @@ import (
 // Headers are JSON objects mapping each name to its list of values. Bodies are the
 // raw bytes as transferred, so still compressed if Content-Encoding says so.
 //
+// The *_body_size columns count every byte transferred, even when the stored body
+// was capped. response_body_size is NULL if it is unknown: no response arrived, or
+// it was an open-ended stream that isn't recorded.
+//
 // truncated is 1 if a body passed the size cap in an otherwise complete exchange.
 // aborted is 1 if the exchange ended early, so any stored body may be partial. If
 // no response arrived at all, status_code and response_headers are NULL.
+//
+// Bodies come last so that SQLite can list the other columns without reading them.
 const schema = `
 CREATE TABLE IF NOT EXISTS traffic (
-	id               INTEGER PRIMARY KEY AUTOINCREMENT,
-	timestamp        TEXT    NOT NULL, -- when the request arrived, UTC
-	method           TEXT    NOT NULL,
-	url              TEXT    NOT NULL,
-	host             TEXT    NOT NULL,
-	request_headers  TEXT    NOT NULL,
-	request_body     BLOB,
-	status_code      INTEGER,
-	response_headers TEXT,
-	response_body    BLOB,
-	truncated        INTEGER NOT NULL DEFAULT 0,
-	aborted          INTEGER NOT NULL DEFAULT 0
+	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	timestamp          TEXT    NOT NULL, -- when the request arrived, UTC
+	method             TEXT    NOT NULL,
+	url                TEXT    NOT NULL,
+	host               TEXT    NOT NULL,
+	status_code        INTEGER,
+	request_body_size  INTEGER NOT NULL,
+	response_body_size INTEGER,
+	truncated          INTEGER NOT NULL DEFAULT 0,
+	aborted            INTEGER NOT NULL DEFAULT 0,
+	request_headers    TEXT    NOT NULL,
+	response_headers   TEXT,
+	request_body       BLOB,
+	response_body      BLOB
 )`
 
 // exchange is one request with its matching response, if one arrived.
 type exchange struct {
-	time       time.Time
-	method     string
-	url        string
-	host       string
-	reqHeader  http.Header
-	reqBody    []byte
-	status     int // 0 if no response arrived
-	respHeader http.Header
-	respBody   []byte
-	truncated  bool
-	aborted    bool
+	id           int64
+	timestamp    string
+	method       string
+	url          string
+	host         string
+	status       *int // nil if no response arrived
+	reqBodySize  int64
+	respBodySize *int64 // nil if unknown
+	truncated    bool
+	aborted      bool
+	reqHeader    http.Header
+	respHeader   http.Header
+	reqBody      []byte
+	respBody     []byte
 }
 
 // trafficStore persists captured traffic to a local SQLite database.
@@ -93,24 +104,105 @@ func openStore() (*trafficStore, string, error) {
 	return &trafficStore{db: db}, path, nil
 }
 
+// save inserts e and sets its id.
 func (s *trafficStore) save(e *exchange) error {
 	reqHeader, err := json.Marshal(e.reqHeader)
 	if err != nil {
 		return err
 	}
-	var status, respHeader any // NULL without a response
-	if e.status != 0 {
+	var respHeader any // NULL without a response
+	if e.status != nil {
 		h, err := json.Marshal(e.respHeader)
 		if err != nil {
 			return err
 		}
-		status, respHeader = e.status, string(h)
+		respHeader = string(h)
 	}
-	_, err = s.db.Exec(`INSERT INTO traffic (
-		timestamp, method, url, host, request_headers, request_body,
-		status_code, response_headers, response_body, truncated, aborted
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.time.UTC().Format("2006-01-02T15:04:05.000Z"), e.method, e.url, e.host, string(reqHeader), e.reqBody,
-		status, respHeader, e.respBody, e.truncated, e.aborted)
+	result, err := s.db.Exec(`INSERT INTO traffic (
+		timestamp, method, url, host, status_code, request_body_size, response_body_size,
+		truncated, aborted, request_headers, response_headers, request_body, response_body
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		e.timestamp, e.method, e.url, e.host, e.status, e.reqBodySize, e.respBodySize,
+		e.truncated, e.aborted, string(reqHeader), respHeader, e.reqBody, e.respBody)
+	if err != nil {
+		return err
+	}
+	e.id, err = result.LastInsertId()
 	return err
+}
+
+const summaryColumns = `id, timestamp, method, url, host, status_code, request_body_size, response_body_size, truncated, aborted`
+
+// summaryFields returns scan targets matching summaryColumns.
+func (e *exchange) summaryFields() []any {
+	return []any{&e.id, &e.timestamp, &e.method, &e.url, &e.host, &e.status, &e.reqBodySize, &e.respBodySize, &e.truncated, &e.aborted}
+}
+
+// list returns exchanges newest first, without their headers and bodies.
+func (s *trafficStore) list(limit, offset int) ([]*exchange, error) {
+	rows, err := s.db.Query(`SELECT `+summaryColumns+` FROM traffic ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []*exchange
+	for rows.Next() {
+		e := &exchange{}
+		if err := rows.Scan(e.summaryFields()...); err != nil {
+			return nil, err
+		}
+		list = append(list, e)
+	}
+	return list, rows.Err()
+}
+
+// get returns one complete exchange, or sql.ErrNoRows if there is none with that id.
+func (s *trafficStore) get(id int64) (*exchange, error) {
+	e := &exchange{}
+	var reqHeader string
+	var respHeader sql.NullString
+	err := s.db.QueryRow(`SELECT `+summaryColumns+`, request_headers, response_headers, request_body, response_body
+		FROM traffic WHERE id = ?`, id).
+		Scan(append(e.summaryFields(), &reqHeader, &respHeader, &e.reqBody, &e.respBody)...)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(reqHeader), &e.reqHeader); err != nil {
+		return nil, err
+	}
+	if respHeader.Valid {
+		if err := json.Unmarshal([]byte(respHeader.String), &e.respHeader); err != nil {
+			return nil, err
+		}
+	}
+	return e, nil
+}
+
+// clear deletes all traffic and returns the highest id ever used. Ids are never
+// reused, so any row at or below it is gone.
+func (s *trafficStore) clear() (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	var lastID int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'traffic'`).Scan(&lastID); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM traffic`); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+
+	// Deleted rows can linger in the files, and they may hold passwords and tokens.
+	// The rows are already gone from the table, so a failure here is only logged.
+	if _, err := s.db.Exec(`VACUUM; PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		log.Printf("cleared traffic, but could not shrink the database file: %v", err)
+	}
+	return lastID, nil
 }

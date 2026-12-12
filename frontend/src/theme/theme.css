@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+/*
+ * ProxyForge design tokens. Tailwind v4 is configured in CSS: each token below
+ * generates utilities, e.g. --color-accent gives bg-accent, text-accent and so on.
+ *
+ * Every screen should use these names rather than raw colours. Tailwind's default
+ * palette is removed so that off-theme colours don't compile.
+ *
+ * font-sans is for interface chrome; font-mono is for all HTTP data.
+ */
+@theme {
+  --color-*: initial;
+
+  /* Surfaces, from back to front */
+  --color-canvas: #07090c; /* also set as the window background in main.go */
+  --color-surface: #0b0f14;
+  --color-raised: #121820;
+  --color-hover: #141c25;
+  --color-line: #1b2430;
+  --color-line-strong: #2c3948;
+
+  /* Text, from most to least prominent */
+  --color-fg: #dbe4ee;
+  --color-muted: #8c9bac;
+  --color-faint: #66758a;
+
+  /* The one accent: selection, focus and the active section */
+  --color-accent: #1fe5e0;
+
+  /* Meaning, shared by status codes, methods, flags and alerts */
+  --color-ok: #3ee089;
+  --color-warn: #f7b83f;
+  --color-danger: #ff5d6c;
+  --color-info: #6cb2ff;
+  --color-special: #c796ff;
+
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", Consolas, ui-monospace, monospace;
+
+  /* Dense type scale */
+  --text-*: initial;
+  --text-2xs: 0.625rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.6875rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.75rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.8125rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.375rem;
+
+  /* Shared heights, so panels line up across screens */
+  --spacing-bar: 2.75rem;
+  --spacing-subbar: 2rem;
+  --spacing-row: 1.625rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-base text-fg antialiased;
+    color-scheme: dark;
+    overflow: hidden;
+    /* Interface text isn't selectable; opt HTTP data in with select-text. */
+    user-select: none;
+  }
+
+  /* Show characters exactly as sent, e.g. != rather than a ligature. */
+  .font-mono {
+    font-variant-ligatures: none;
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: -1px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}

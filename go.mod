@@ -3,6 +3,7 @@ module changeme
 go 1.26.0
 
 require (
+	github.com/andybalholm/brotli v1.3.0
 	github.com/elazarl/goproxy v1.9.5
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/sys v0.49.0
