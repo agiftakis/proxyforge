@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=My Product
-Comment=A ProxyForge application
+Name=ProxyForge
+Comment=An intercepting HTTP and HTTPS proxy for web security testing
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/proxyforge.exe %u
+Exec=/usr/local/bin/proxyforge %u
 Terminal=false
 Type=Application
-Icon=proxyforge.exe
+Icon=proxyforge
 Categories=Utility;
-StartupWMClass=proxyforge.exe
+StartupWMClass=proxyforge
 
  

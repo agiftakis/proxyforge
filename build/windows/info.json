@@ -1,17 +1,17 @@
 {
 	"fixed": {
-		"file_version": "0.1.0",
-		"product_version": "0.1.0"
+		"file_version": "0.2.0",
+		"product_version": "0.2.0"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "0.1.0",
-			"ProductVersion": "0.1.0",
-			"CompanyName": "My Company",
-			"FileDescription": "A ProxyForge application",
-			"LegalCopyright": "© 2026, My Company",
-			"ProductName": "My Product",
-			"Comments": "This is a comment"
+			"FileVersion": "0.2.0",
+			"ProductVersion": "0.2.0",
+			"CompanyName": "PeachTree Apps",
+			"FileDescription": "An intercepting HTTP and HTTPS proxy for web security testing",
+			"LegalCopyright": "Copyright (c) 2026 Andrew Giftakis, PeachTree Apps",
+			"ProductName": "ProxyForge",
+			"Comments": "MIT License"
 		}
 	}
 }
