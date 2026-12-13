@@ -1,0 +1,112 @@
+# End-to-end tests
+
+These tests drive the real ProxyForge window, the way a person would, and check
+what actually goes over the network. They complement the Go unit tests
+(`go test ./...`), which test the backend on its own.
+
+## What they test
+
+- **Proxy History:** captured requests appear live, the detail view works, and
+  clearing all traffic works.
+- **Repeater, end to end:**
+  - "Send to Repeater", editing, and Send and Ctrl+Enter.
+  - The target receives exactly the edited request.
+  - Unedited bodies, and bodies edited then changed back, are sent byte for byte.
+  - CRLF line breaks are restored correctly.
+  - Hostile HTML in a response is shown as text and never runs.
+- **Errors and cancelling:** DNS failure, connection refused, TLS errors, and the
+  "Ignore TLS errors" toggle. Cancel and Esc stop a hanging send, and the UI
+  recovers afterwards.
+- **Warnings:** incomplete, binary and compressed bodies, encoding mismatch, Host
+  mismatch, and responses that end early. WebSocket rows explain why they can't be
+  sent.
+- **Repeater's helper notes:**
+  - The live Content-Length and Transfer-Encoding notes.
+  - The confirmation shown before an edited Repeater request is replaced.
+
+## Before you run it
+
+1. **Windows only.** The tests drive the app's WebView2 window.
+2. **Node 22 or newer.** Check with `node --version`. Nothing is installed from npm
+   for these tests; they use only what comes with Node.
+3. **Run `npm install` once in the `frontend` folder**, if you haven't already. The
+   runner builds the frontend but never installs anything itself.
+4. **Close ProxyForge.** The tests need these ports free on 127.0.0.1:
+
+   | Port  | Used by                                                |
+   |-------|--------------------------------------------------------|
+   | 8080  | the test app's proxy (the same port the real app uses) |
+   | 9333  | the test app's window, for driving it                  |
+   | 18099 | the local test server (plain HTTP)                     |
+   | 18443 | the local test server (self-signed HTTPS)              |
+
+   If any of them is busy, the runner stops and tells you which one. It never
+   stops a program it didn't start. The ports are defined in `e2e/config.mjs`.
+
+## Run it
+
+From the repo root, in PowerShell or Git Bash:
+
+```
+node e2e/run.mjs
+```
+
+The run takes a few minutes. The test app's window opens and is brought to the
+front, because Windows stops drawing a minimized window. Leave it alone while the
+tests run.
+
+The runner prints every `PASS` / `FAIL` line, then a total. It exits with code 0
+when everything passes and 1 otherwise.
+
+## Safety
+
+- **Your real app data is never touched.** The test app runs with its app-data folder
+  pointed at a temporary folder, so it gets its own throwaway `traffic.db` and CA.
+  The runner checks this before any test runs.
+- **Nothing reaches the internet.** All test traffic goes to a small local server
+  (`e2e/targetsrv`) on 127.0.0.1. One test looks up a `.invalid` hostname to
+  check the DNS error message; that name never exists by design.
+- **The window-driving port exists only in the test build.**
+  - The test build is made with a Go build overlay that swaps in
+    `e2e/overlay/main_debug.go.txt` for `main.go`. `main.go` itself is never changed.
+  - Before every run, the runner checks that the real source doesn't enable the
+    port anywhere.
+  - Once the app is up, it checks that every port listens on 127.0.0.1 only.
+- **The real app never includes this code.** `e2e/` is not imported by the app, and
+  the overlay copy has a `.txt` extension so Go never compiles it outside the test
+  build.
+
+If you change `main.go`, copy it over `e2e/overlay/main_debug.go.txt` and re-add the
+two lines marked `E2E-ONLY`. The runner stops with that instruction if the two
+files drift apart.
+
+## Where the output goes
+
+Everything the runner builds or writes goes in a new temporary folder named
+`proxyforge-e2e-…` in your user temp directory:
+
+- the test app and test server
+- their logs (`app.log`, `targetsrv.log`)
+- the requests the test server received (`received.jsonl`)
+- screenshots (`shot-*.png`)
+- the test app's throwaway data
+
+**If everything passes,** the folder is deleted. **If anything fails,** it is kept
+and its path is printed at the end, so you can look at the logs and screenshots.
+
+The only thing written inside the repo is `frontend/dist`, the normal frontend
+build output, which git already ignores.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `run.mjs` | The one command. Checks the Node version, then starts `lib/runner.mjs`. |
+| `config.mjs` | The ports and the list of suites. |
+| `lib/runner.mjs` | Safety checks, builds, starts and stops processes, runs the suites. |
+| `lib/cdp.mjs` | A small client that drives the window through the WebView's DevTools port. |
+| `lib/helpers.mjs` | Shared test helpers: sending traffic, reading what the server got, UI actions. |
+| `suites/repeater-core.mjs` | History regression and Repeater end to end. |
+| `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
+| `targetsrv/` | The local test server (Go, its own `package main`). |
+| `overlay/main_debug.go.txt` | `main.go` plus the two `E2E-ONLY` lines that enable the window-driving port. |

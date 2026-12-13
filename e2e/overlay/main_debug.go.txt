@@ -1,0 +1,80 @@
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// Wails uses Go's `embed` package to embed the frontend files into the binary.
+// Any files in the frontend/dist folder will be embedded into the binary and
+// made available to the frontend.
+// See https://pkg.go.dev/embed for more information.
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func init() {
+	// Registering the event gives the generated frontend bindings its data type.
+	application.RegisterEvent[TrafficSummary](eventTrafficNew)
+}
+
+// main opens the traffic database, creates the application and its window, starts the
+// proxy in the background, and runs until the application exits.
+func main() {
+	// The proxy is still useful without storage, so carry on if it is unavailable.
+	store, dbPath, err := openStore()
+	if err != nil {
+		log.Printf("traffic will not be saved: %v", err)
+	} else {
+		log.Printf("traffic database: %s", dbPath)
+	}
+
+	// Create a new Wails application by providing the necessary options.
+	// Variables 'Name' and 'Description' are for application metadata.
+	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
+	// 'Bind' is a list of Go struct instances. The frontend has access to the methods of these instances.
+	// 'Mac' options tailor the application when running an macOS.
+	app := application.New(application.Options{
+		Name:        "ProxyForge",
+		Description: "An intercepting HTTP and HTTPS proxy",
+		Services: []application.Service{
+			application.NewService(&TrafficService{store: store}),
+			application.NewService(&RepeaterService{store: store}),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		// E2E-ONLY: test build only. Enables the WebView DevTools port for e2e/run.mjs; Chromium binds it to 127.0.0.1.
+		Windows: application.WindowsOptions{AdditionalBrowserArgs: []string{"--remote-debugging-port={{DEBUG_PORT}}"}}, // E2E-ONLY
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:     "ProxyForge",
+		Width:     1280,
+		Height:    800,
+		MinWidth:  1040,
+		MinHeight: 560,
+		Windows: application.WindowsWindow{
+			Theme: application.Dark, // dark title bar to match the UI
+		},
+		// Matches --color-canvas in the frontend theme, to avoid a flash while loading.
+		BackgroundColour: application.NewRGB(7, 9, 12),
+		URL:              "/",
+	})
+
+	// Run the intercepting proxy in the background for the lifetime of the app.
+	// Each saved row is pushed to the frontend as it is inserted.
+	go StartProxy(store, func(e *exchange) {
+		app.Event.Emit(eventTrafficNew, summarize(e))
+	})
+
+	// Run the application. This blocks until the application has been exited.
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
