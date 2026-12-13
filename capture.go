@@ -18,11 +18,11 @@ const maxStoredBody = 1 << 20 // 1 MB
 
 // captureRoundTripper forwards req and saves it with its response once the
 // response body has been relayed, or as soon as the exchange fails. onSaved is
-// then called with the new row.
+// then called with the new row. Requests go to the website through forward.
 //
 // It works here rather than in goproxy's OnResponse hook because goproxy drops
 // Content-Length from any response whose body a hook replaces.
-func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http.Request) goproxy.RoundTripper {
+func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http.Request, forward http.RoundTripper) goproxy.RoundTripper {
 	e := &exchange{
 		timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		method:    req.Method,
@@ -32,7 +32,7 @@ func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http
 		reqHeader: req.Header.Clone(),
 	}
 
-	return goproxy.RoundTripperFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Response, error) {
+	return goproxy.RoundTripperFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Response, error) {
 		var reqBody *bodyRecorder
 		if req.Body != nil && req.Body != http.NoBody {
 			reqBody = &bodyRecorder{ReadCloser: req.Body}
@@ -59,7 +59,7 @@ func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http
 			onSaved(e)
 		}
 
-		resp, err := ctx.Proxy.Tr.RoundTrip(req)
+		resp, err := forward.RoundTrip(req)
 		if err != nil {
 			save(recording{complete: false}, false)
 			return nil, err

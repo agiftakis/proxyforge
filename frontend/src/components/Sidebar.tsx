@@ -1,3 +1,4 @@
+import { CERT_CHECKS_OFF_WARNING, type UpstreamCerts } from "../hooks/useUpstreamCerts";
 import { Icon, type IconName } from "./Icon";
 
 export type Section = "history" | "repeater" | "intruder" | "scanner";
@@ -12,9 +13,11 @@ const sections: { id: Section; label: string; icon: IconName; available: boolean
 interface Props {
   active: Section;
   onSelect: (section: Section) => void;
+  upstreamCerts: UpstreamCerts;
 }
 
-export function Sidebar({ active, onSelect }: Props) {
+export function Sidebar({ active, onSelect, upstreamCerts }: Props) {
+  const { ignoring, busy, error, set } = upstreamCerts;
   return (
     <aside className="flex w-52 shrink-0 flex-col border-r border-line bg-surface">
       <div className="flex h-bar items-center gap-2 border-b border-line px-4 font-mono text-lg font-bold tracking-tight">
@@ -52,9 +55,31 @@ export function Sidebar({ active, onSelect }: Props) {
         ))}
       </nav>
 
-      <div className="border-t border-line px-4 py-3">
-        <div className="text-xs text-faint">Proxy address</div>
-        <div className="font-mono text-sm text-muted select-text">127.0.0.1:8080</div>
+      <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+        <div>
+          <div className="text-xs text-faint">Proxy address</div>
+          <div className="font-mono text-sm text-muted select-text">127.0.0.1:8080</div>
+        </div>
+
+        <label className="flex cursor-pointer items-start gap-2 text-xs text-muted">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-checked={ignoring}
+            checked={ignoring}
+            disabled={busy}
+            onChange={(event) => set(event.target.checked)}
+            className="mt-px accent-warn"
+          />
+          Ignore upstream certificate errors
+        </label>
+
+        {ignoring && (
+          <p role="alert" data-testid="cert-checks-off-sidebar" className="rounded border border-warn/30 bg-warn/10 px-2 py-1.5 text-xs text-warn">
+            {CERT_CHECKS_OFF_WARNING}
+          </p>
+        )}
+        {error && <p className="text-xs text-danger">Could not change the setting: {error}</p>}
       </div>
     </aside>
   );

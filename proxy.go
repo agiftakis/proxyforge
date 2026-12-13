@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,8 +17,8 @@ const proxyAddr = "127.0.0.1:8080"
 // call it in its own goroutine. Failures are logged rather than taking down the app.
 //
 // store may be nil, in which case traffic is relayed but not saved. onSaved is
-// called with each saved row and must not block.
-func StartProxy(store *trafficStore, onSaved func(*exchange)) {
+// called with each saved row and must not block. up forwards requests to websites.
+func StartProxy(store *trafficStore, up *upstream, onSaved func(*exchange)) {
 	// Without our own CA the proxy must not start: goproxy would otherwise fall
 	// back to its built-in CA, whose private key is public.
 	ca, caPath, err := loadOrCreateCA()
@@ -27,11 +28,25 @@ func StartProxy(store *trafficStore, onSaved func(*exchange)) {
 	}
 	log.Printf("proxy CA certificate: %s", caPath)
 
-	proxy := goproxy.NewProxyHttpServer()
+	if err := http.ListenAndServe(proxyAddr, newProxy(ca, store, up, onSaved)); err != nil {
+		log.Printf("proxy stopped: %v", err)
+	}
+}
 
-	// Relay compressed bodies untouched, so they are stored exactly as received.
-	proxy.KeepAcceptEncoding = true
-	proxy.Tr.DisableCompression = true
+// newProxy builds the intercepting proxy. Every request it forwards, including
+// WebSocket upgrades, goes to the website through up.
+func newProxy(ca *tls.Certificate, store *trafficStore, up *upstream, onSaved func(*exchange)) *goproxy.ProxyHttpServer {
+	proxy := goproxy.NewProxyHttpServer()
+	forwarding.applyTo(proxy)
+
+	// goproxy reads HTTPS_PROXY into its CONNECT dialer and HTTP_PROXY,
+	// HTTPS_PROXY and NO_PROXY into its transport. Replace both: the proxy always
+	// connects directly. Tr is never used to send requests (every request goes
+	// through up, below); it is set to the verifying transport so nothing can
+	// fall back to goproxy's own.
+	proxy.ConnectDial = dialDirect
+	proxy.ConnectDialWithReq = nil
+	proxy.Tr = up.verifying
 
 	// Intercept every HTTPS tunnel using a per-host certificate signed by our CA.
 	mitm := &goproxy.ConnectAction{
@@ -42,16 +57,20 @@ func StartProxy(store *trafficStore, onSaved func(*exchange)) {
 		return mitm, host
 	})
 
+	forward := goproxy.RoundTripperFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Response, error) {
+		return up.RoundTrip(req)
+	})
+
 	// Runs for plain HTTP requests and for those decrypted from HTTPS tunnels.
 	proxy.OnRequest().DoFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 		fmt.Printf("[PROXY] %s %s\n", req.Method, req.URL)
 		if store != nil {
-			ctx.RoundTripper = captureRoundTripper(store, onSaved, req)
+			ctx.RoundTripper = captureRoundTripper(store, onSaved, req, up)
+		} else {
+			ctx.RoundTripper = forward
 		}
 		return req, nil
 	})
 
-	if err := http.ListenAndServe(proxyAddr, proxy); err != nil {
-		log.Printf("proxy stopped: %v", err)
-	}
+	return proxy
 }

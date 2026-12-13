@@ -3,14 +3,17 @@ import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Icon } from "../../components/Icon";
 import { MAX_ROWS, useTraffic } from "../../hooks/useTraffic";
+import { CERT_CHECKS_OFF_WARNING } from "../../hooks/useUpstreamCerts";
 import { DetailPanel } from "./DetailPanel";
 import { TrafficTable } from "./TrafficTable";
 
 interface Props {
   onSendToRepeater: (id: number) => Promise<void>;
+  /** Whether the proxy is ignoring invalid website certificates. */
+  ignoringCertErrors: boolean;
 }
 
-export function HistoryScreen({ onSendToRepeater }: Props) {
+export function HistoryScreen({ onSendToRepeater, ignoringCertErrors }: Props) {
   const { rows, loading, error, clear } = useTraffic();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -42,6 +45,12 @@ export function HistoryScreen({ onSendToRepeater }: Props) {
           Clear all traffic
         </Button>
       </header>
+
+      {ignoringCertErrors && (
+        <p role="alert" data-testid="cert-checks-off-history" className="shrink-0 border-b border-warn/30 bg-warn/10 px-4 py-2 text-warn">
+          {CERT_CHECKS_OFF_WARNING}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="shrink-0 border-b border-danger/30 bg-danger/10 px-4 py-2 text-danger">

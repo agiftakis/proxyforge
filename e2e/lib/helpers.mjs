@@ -31,6 +31,9 @@ export function finish() {
 // ---- Traffic and what the target received
 const curlExe = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "curl.exe");
 
+/** The test run's own ProxyForge CA certificate, in the scratch app-data folder. */
+export const caCert = path.join(S, "appdata", "ProxyForge", "ca-cert.pem");
+
 /** Sends a request through the proxy, as a browser would. */
 export function curl(...args) {
   try {

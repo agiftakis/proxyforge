@@ -31,6 +31,10 @@ func main() {
 		log.Printf("traffic database: %s", dbPath)
 	}
 
+	// Forwards the proxy's requests to websites. Certificate checks start on at
+	// every launch; the setting is never saved.
+	up := newUpstream(goproxyTransport())
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -42,6 +46,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(&TrafficService{store: store}),
 			application.NewService(&RepeaterService{store: store}),
+			application.NewService(&ProxyService{upstream: up}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -67,7 +72,7 @@ func main() {
 
 	// Run the intercepting proxy in the background for the lifetime of the app.
 	// Each saved row is pushed to the frontend as it is inserted.
-	go StartProxy(store, func(e *exchange) {
+	go StartProxy(store, up, func(e *exchange) {
 		app.Event.Emit(eventTrafficNew, summarize(e))
 	})
 

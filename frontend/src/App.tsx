@@ -5,6 +5,7 @@ import { Sidebar, type Section } from './components/Sidebar'
 import { HistoryScreen } from './features/history/HistoryScreen'
 import { RepeaterScreen } from './features/repeater/RepeaterScreen'
 import { isDraftEdited, useRepeater } from './hooks/useRepeater'
+import { useUpstreamCerts } from './hooks/useUpstreamCerts'
 
 function App() {
   const [section, setSection] = useState<Section>('history');
@@ -13,6 +14,8 @@ function App() {
   const { draft, open } = repeater;
   // A request waiting for the user to confirm it may replace an edited one.
   const [pending, setPending] = useState<RawRequest | null>(null);
+  // The proxy's certificate setting, shown in the sidebar and in Proxy History.
+  const upstreamCerts = useUpstreamCerts();
 
   const openInRepeater = useCallback((raw: RawRequest) => {
     open(raw);
@@ -29,10 +32,10 @@ function App() {
   // Both screens stay mounted, so history keeps updating and keeps its selection.
   return (
     <div className="flex h-full">
-      <Sidebar active={section} onSelect={setSection} />
+      <Sidebar active={section} onSelect={setSection} upstreamCerts={upstreamCerts} />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className={section === 'history' ? 'contents' : 'hidden'}>
-          <HistoryScreen onSendToRepeater={sendToRepeater} />
+          <HistoryScreen onSendToRepeater={sendToRepeater} ignoringCertErrors={upstreamCerts.ignoring} />
         </div>
         <div className={section === 'repeater' ? 'contents' : 'hidden'}>
           <RepeaterScreen repeater={repeater} active={section === 'repeater'} onOpenHistory={() => setSection('history')} />

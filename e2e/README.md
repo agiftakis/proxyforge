@@ -20,6 +20,16 @@ what actually goes over the network. They complement the Go unit tests
 - **Warnings:** incomplete, binary and compressed bodies, encoding mismatch, Host
   mismatch, and responses that end early. WebSocket rows explain why they can't be
   sent.
+- **The proxy's "Ignore upstream certificate errors" switch:**
+  - It is off at launch, so a website with a self-signed certificate gets
+    ProxyForge's own plain-text 502, marked with `X-ProxyForge-Generated`, and
+    History records it.
+  - Turning the switch on lets the request through and shows the warning in the
+    sidebar and Proxy History. Turning it off again refuses the website again.
+  - These tests send HTTPS with curl trusting only the run's own ProxyForge CA
+    (`--cacert`, never `-k`). They also pass `--ssl-no-revoke`, because Windows
+    can't look up revocation for certificates from a local CA; curl still checks
+    the chain and the host name.
 - **Repeater's helper notes:**
   - The live Content-Length and Transfer-Encoding notes.
   - The confirmation shown before an edited Repeater request is replaced.
@@ -116,4 +126,5 @@ build output, which git already ignores.
 | `lib/helpers.mjs` | Shared test helpers: sending traffic, reading what the server got, UI actions. |
 | `suites/repeater-core.mjs` | History regression and Repeater end to end. |
 | `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
+| `suites/proxy-upstream.mjs` | The proxy's upstream certificate switch, its 502 and its warnings. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |

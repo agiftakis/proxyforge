@@ -229,19 +229,18 @@ func rebuildRequest(e *exchange) (*RawRequest, error) {
 	return raw, nil
 }
 
-// forwardingProxy holds the goproxy settings that affect which request headers
-// are forwarded. They must match those StartProxy sets in proxy.go.
-var forwardingProxy = &goproxy.ProxyHttpServer{KeepAcceptEncoding: true}
-
 // forwardedHeaders returns the request headers as the proxy forwarded them to the
-// website, and the names of those it dropped. It runs goproxy's own
-// RemoveProxyHeaders, which the proxy applies to every request it forwards, so
-// the two can't drift apart: it drops Proxy-Connection, Proxy-Authenticate and
-// Proxy-Authorization, the Connection header and every header it names, and
-// Upgrade unless the request is a protocol switch.
+// website, and the names of those it dropped. It applies the proxy's own
+// forwarding settings (forwarding.go) and runs goproxy's own RemoveProxyHeaders,
+// exactly as goproxy does for every request it forwards, so the two can't drift
+// apart: it drops Proxy-Connection, Proxy-Authenticate and Proxy-Authorization,
+// the Connection header and every header it names, and Upgrade unless the
+// request is a protocol switch.
 func forwardedHeaders(stored http.Header, u *url.URL) (http.Header, []string) {
 	req := &http.Request{URL: u, Header: stored.Clone()}
-	goproxy.RemoveProxyHeaders(&goproxy.ProxyCtx{Proxy: forwardingProxy}, req)
+	if !forwarding.KeepHeader {
+		goproxy.RemoveProxyHeaders(&goproxy.ProxyCtx{Proxy: forwarding.forwardingProxy()}, req)
+	}
 	removed := []string{}
 	for name := range stored {
 		if _, ok := req.Header[name]; !ok {
