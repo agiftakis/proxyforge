@@ -1,10 +1,10 @@
 // The only place the frontend touches the Wails bindings for captured traffic.
 import { Events } from "@wailsio/runtime";
-import { TrafficService } from "../../bindings/changeme";
-import type { TrafficDetail, TrafficSummary } from "../../bindings/changeme";
+import { TrafficService } from "../../bindings/github.com/agiftakis/proxyforge";
+import type { TrafficDetail, TrafficSummary } from "../../bindings/github.com/agiftakis/proxyforge";
 import { TrafficNew } from "../../bindings/events";
 
-export type { DecodedBody, HTTPHeader, HTTPMessage, TrafficDetail, TrafficSummary } from "../../bindings/changeme";
+export type { DecodedBody, HTTPHeader, HTTPMessage, TrafficDetail, TrafficSummary } from "../../bindings/github.com/agiftakis/proxyforge";
 
 /** Returns the newest captured requests, newest first. */
 export async function listTraffic(): Promise<TrafficSummary[]> {

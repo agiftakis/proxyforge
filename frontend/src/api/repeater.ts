@@ -1,8 +1,8 @@
 // The only place the frontend touches the Wails bindings for Repeater.
-import { RepeaterService } from "../../bindings/changeme";
-import type { RawRequest, SendInput, SendResult } from "../../bindings/changeme";
+import { RepeaterService } from "../../bindings/github.com/agiftakis/proxyforge";
+import type { RawRequest, SendInput, SendResult } from "../../bindings/github.com/agiftakis/proxyforge";
 
-export type { RawRequest, RepeaterResponse, SendError, SendInput, SendResult } from "../../bindings/changeme";
+export type { RawRequest, RepeaterResponse, SendError, SendInput, SendResult } from "../../bindings/github.com/agiftakis/proxyforge";
 
 /** Rebuilds a captured request for editing. Rejects with the reason if it can't be sent. */
 export async function getRawRequest(id: number): Promise<RawRequest> {

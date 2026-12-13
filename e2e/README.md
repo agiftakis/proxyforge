@@ -67,18 +67,25 @@ when everything passes and 1 otherwise.
   (`e2e/targetsrv`) on 127.0.0.1. One test looks up a `.invalid` hostname to
   check the DNS error message; that name never exists by design.
 - **The window-driving port exists only in the test build.**
-  - The test build is made with a Go build overlay that swaps in
-    `e2e/overlay/main_debug.go.txt` for `main.go`. `main.go` itself is never changed.
+  - At each run, the runner makes a copy of the current `main.go` in the temp folder,
+    adding two lines marked `E2E-ONLY` that turn the port on. The test build swaps
+    that copy in for `main.go` with a Go build overlay. `main.go` itself is never
+    changed, and the test build can't drift from the real one.
   - Before every run, the runner checks that the real source doesn't enable the
     port anywhere.
   - Once the app is up, it checks that every port listens on 127.0.0.1 only.
 - **The real app never includes this code.** `e2e/` is not imported by the app, and
-  the overlay copy has a `.txt` extension so Go never compiles it outside the test
-  build.
+  the test copy of `main.go` only ever exists in the temp folder.
 
-If you change `main.go`, copy it over `e2e/overlay/main_debug.go.txt` and re-add the
-two lines marked `E2E-ONLY`. The runner stops with that instruction if the two
-files drift apart.
+The `E2E-ONLY` lines are added straight after this line of `main.go`:
+
+```go
+app := application.New(application.Options{
+```
+
+If that line is renamed or removed, or `main.go` starts setting its own `Windows:`
+options, the runner stops before building and says what to update in
+`e2e/lib/overlay.mjs`.
 
 ## Where the output goes
 
@@ -104,9 +111,9 @@ build output, which git already ignores.
 | `run.mjs` | The one command. Checks the Node version, then starts `lib/runner.mjs`. |
 | `config.mjs` | The ports and the list of suites. |
 | `lib/runner.mjs` | Safety checks, builds, starts and stops processes, runs the suites. |
+| `lib/overlay.mjs` | Makes the test build's copy of `main.go`, with the two `E2E-ONLY` lines that turn on the window-driving port. |
 | `lib/cdp.mjs` | A small client that drives the window through the WebView's DevTools port. |
 | `lib/helpers.mjs` | Shared test helpers: sending traffic, reading what the server got, UI actions. |
 | `suites/repeater-core.mjs` | History regression and Repeater end to end. |
 | `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |
-| `overlay/main_debug.go.txt` | `main.go` plus the two `E2E-ONLY` lines that enable the window-driving port. |

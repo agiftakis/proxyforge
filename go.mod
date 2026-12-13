@@ -1,4 +1,4 @@
-module changeme
+module github.com/agiftakis/proxyforge
 
 go 1.26.0
 
