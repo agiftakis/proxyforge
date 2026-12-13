@@ -41,6 +41,7 @@ func main() {
 		Description: "An intercepting HTTP and HTTPS proxy",
 		Services: []application.Service{
 			application.NewService(&TrafficService{store: store}),
+			application.NewService(&RepeaterService{store: store}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
