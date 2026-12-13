@@ -4,7 +4,7 @@ export type Section = "history" | "repeater" | "intruder" | "scanner";
 
 const sections: { id: Section; label: string; icon: IconName; available: boolean }[] = [
   { id: "history", label: "Proxy History", icon: "history", available: true },
-  { id: "repeater", label: "Repeater", icon: "repeater", available: false },
+  { id: "repeater", label: "Repeater", icon: "repeater", available: true },
   { id: "intruder", label: "Intruder", icon: "intruder", available: false },
   { id: "scanner", label: "Scanner", icon: "scanner", available: false },
 ];

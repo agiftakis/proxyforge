@@ -6,7 +6,11 @@ import { MAX_ROWS, useTraffic } from "../../hooks/useTraffic";
 import { DetailPanel } from "./DetailPanel";
 import { TrafficTable } from "./TrafficTable";
 
-export function HistoryScreen() {
+interface Props {
+  onSendToRepeater: (id: number) => Promise<void>;
+}
+
+export function HistoryScreen({ onSendToRepeater }: Props) {
   const { rows, loading, error, clear } = useTraffic();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -64,7 +68,7 @@ export function HistoryScreen() {
               className="h-1 shrink-0 cursor-row-resize bg-line transition-colors hover:bg-accent/60 active:bg-accent"
             />
             <div className="min-h-0 shrink-0" style={{ height: `${detailHeight}%` }}>
-              <DetailPanel id={selectedId} onClose={closeDetail} />
+              <DetailPanel id={selectedId} onClose={closeDetail} onSendToRepeater={onSendToRepeater} />
             </div>
           </>
         )}

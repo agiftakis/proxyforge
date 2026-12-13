@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { errorMessage } from "../../lib/errors";
 import type { HTTPMessage } from "../../api/traffic";
 import { Button } from "../../components/Button";
 import { Flags, Method, StatusCode } from "../../components/HttpLabels";
@@ -9,20 +10,52 @@ import { BodyView } from "./BodyView";
 interface Props {
   id: number;
   onClose: () => void;
+  /** Opens a copy of the request in Repeater. Rejects with the reason if it can't be. */
+  onSendToRepeater: (id: number) => Promise<void>;
 }
 
 /** The full request and response, side by side. */
-export function DetailPanel({ id, onClose }: Props) {
+export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
   const { detail, error } = useTrafficDetail(id);
+  const [repeaterError, setRepeaterError] = useState<{ id: number; message: string } | null>(null);
+  const [opening, setOpening] = useState(false);
 
   if (error) return <p className="p-4 text-danger">{error}</p>;
   if (!detail) return null;
 
   const { summary, request, response } = detail;
+  const sendToRepeater = async () => {
+    setOpening(true);
+    setRepeaterError(null);
+    try {
+      await onSendToRepeater(summary.id);
+    } catch (e) {
+      setRepeaterError({ id: summary.id, message: errorMessage(e) });
+    } finally {
+      setOpening(false);
+    }
+  };
+
   return (
     // Keyed so that both panes start at the top for each request.
     <div key={summary.id} className="grid h-full grid-cols-2 divide-x divide-line bg-canvas">
-      <Pane title="Request" aside={<span className="font-mono text-xs text-faint">#{summary.id}</span>}>
+      <Pane
+        title="Request"
+        aside={
+          <>
+            <span className="font-mono text-xs text-faint">#{summary.id}</span>
+            <Button variant="ghost" className="ml-auto h-6 px-1.5" disabled={opening} onClick={sendToRepeater}>
+              <Icon name="repeater" className="size-3.5" />
+              Send to Repeater
+            </Button>
+          </>
+        }
+      >
+        {repeaterError?.id === summary.id && (
+          <p role="alert" className="mb-2 font-sans text-sm text-danger">
+            Can't send to Repeater: {repeaterError.message}
+          </p>
+        )}
         <p className="break-all">
           <Method method={summary.method} /> {summary.url}
         </p>

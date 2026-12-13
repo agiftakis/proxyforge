@@ -2,6 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 
 const variants = {
   default: "border-line-strong text-fg hover:bg-hover",
+  primary: "border-accent/60 bg-accent/15 text-accent hover:bg-accent/25",
   ghost: "border-transparent text-muted hover:bg-hover hover:text-fg",
   danger: "border-danger/50 bg-danger/10 text-danger hover:bg-danger/20",
 };

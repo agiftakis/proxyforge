@@ -5,6 +5,7 @@ const paths = {
   scanner: "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16",
   trash: "M4 6.5h16M9.5 6.5V4h5v2.5M6.5 6.5 7.5 20h9l1-13.5M10 10.5v6M14 10.5v6",
   close: "M6 6l12 12M18 6 6 18",
+  send: "M4 12 20 4l-5.5 16-3.5-7-7-1ZM11 13l9-9",
 };
 
 export type IconName = keyof typeof paths;

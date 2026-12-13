@@ -5,11 +5,11 @@ import { formatSize } from "../../lib/format";
  * Shows a captured body. Its content is untrusted, so it must only ever be rendered
  * as plain text, never as HTML.
  */
-export function BodyView({ body }: { body: DecodedBody }) {
+export function BodyView({ body, keptWord = "stored" }: { body: DecodedBody; keptWord?: string }) {
   const partlyStored = body.trueSize !== null && body.storedSize < body.trueSize;
   const facts = [
     body.trueSize !== null && formatSize(body.trueSize),
-    partlyStored && `first ${formatSize(body.storedSize)} stored`,
+    partlyStored && `first ${formatSize(body.storedSize)} ${keptWord}`,
     body.contentEncoding,
   ].filter(Boolean);
 
