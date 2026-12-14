@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -195,17 +194,15 @@ func TestSendBodylessGetHasNoContentLength(t *testing.T) {
 	}
 }
 
-// testStore opens a throwaway database with the real schema.
+// testStore opens a throwaway database exactly as the app does, with the current
+// schema: the version-0 table, then every migration step.
 func testStore(t *testing.T) *trafficStore {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "traffic.db"))
+	db, err := openDatabase(filepath.Join(t.TempDir(), "traffic.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
 	return &trafficStore{db: db}
 }
 

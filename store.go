@@ -26,6 +26,12 @@ import (
 // no response arrived at all, status_code and response_headers are NULL.
 //
 // Bodies come last so that SQLite can list the other columns without reading them.
+//
+// This constant is the version-0 table and must stay exactly that FOREVER. Every
+// later column comes only from a numbered step in migrate.go: adding a column here
+// would make migrate fail on fresh databases with "duplicate column". Version 1
+// adds request_edited and response_edited (1 if the request or response was
+// edited in Intercept before being sent on).
 const schema = `
 CREATE TABLE IF NOT EXISTS traffic (
 	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,6 +66,10 @@ type exchange struct {
 	respHeader   http.Header
 	reqBody      []byte
 	respBody     []byte
+	// requestEdited and responseEdited are true if the request or response was
+	// edited in Intercept before being sent on.
+	requestEdited  bool
+	responseEdited bool
 }
 
 // trafficStore persists captured traffic to a local SQLite database.
@@ -91,17 +101,41 @@ func openStore() (*trafficStore, string, error) {
 		return nil, "", err
 	}
 
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := openDatabase(path)
 	if err != nil {
 		return nil, "", err
+	}
+	return &trafficStore{db: db}, path, nil
+}
+
+// openSQLite opens the SQLite file at path with the settings the app uses. It is
+// the only place SQLite is opened, so tests use exactly the app's settings.
+func openSQLite(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		return nil, err
 	}
 	// Proxy handlers run in parallel but SQLite allows one writer at a time, so
 	// share a single connection. WAL keeps other readers from blocking it.
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
-		return nil, "", errors.Join(fmt.Errorf("open %s: %w", path, err), db.Close())
+	return db, nil
+}
+
+// openDatabase opens the traffic database at path and brings it to the current
+// schema: the version-0 table, then every migration step. On error it closes the
+// database.
+func openDatabase(path string) (*sql.DB, error) {
+	db, err := openSQLite(path)
+	if err != nil {
+		return nil, err
 	}
-	return &trafficStore{db: db}, path, nil
+	if _, err := db.Exec(schema); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", path, err), db.Close())
+	}
+	if err := migrate(db); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", path, err), db.Close())
+	}
+	return db, nil
 }
 
 // save inserts e and sets its id.
@@ -120,10 +154,12 @@ func (s *trafficStore) save(e *exchange) error {
 	}
 	result, err := s.db.Exec(`INSERT INTO traffic (
 		timestamp, method, url, host, status_code, request_body_size, response_body_size,
-		truncated, aborted, request_headers, response_headers, request_body, response_body
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		truncated, aborted, request_edited, response_edited,
+		request_headers, response_headers, request_body, response_body
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.timestamp, e.method, e.url, e.host, e.status, e.reqBodySize, e.respBodySize,
-		e.truncated, e.aborted, string(reqHeader), respHeader, e.reqBody, e.respBody)
+		e.truncated, e.aborted, e.requestEdited, e.responseEdited,
+		string(reqHeader), respHeader, e.reqBody, e.respBody)
 	if err != nil {
 		return err
 	}
@@ -131,11 +167,11 @@ func (s *trafficStore) save(e *exchange) error {
 	return err
 }
 
-const summaryColumns = `id, timestamp, method, url, host, status_code, request_body_size, response_body_size, truncated, aborted`
+const summaryColumns = `id, timestamp, method, url, host, status_code, request_body_size, response_body_size, truncated, aborted, request_edited, response_edited`
 
 // summaryFields returns scan targets matching summaryColumns.
 func (e *exchange) summaryFields() []any {
-	return []any{&e.id, &e.timestamp, &e.method, &e.url, &e.host, &e.status, &e.reqBodySize, &e.respBodySize, &e.truncated, &e.aborted}
+	return []any{&e.id, &e.timestamp, &e.method, &e.url, &e.host, &e.status, &e.reqBodySize, &e.respBodySize, &e.truncated, &e.aborted, &e.requestEdited, &e.responseEdited}
 }
 
 // list returns exchanges newest first, without their headers and bodies.

@@ -277,6 +277,9 @@ export interface SendResult {
  * TrafficDetail is one complete request with its response, ready for display.
  */
 export interface TrafficDetail {
+    /**
+     * Summary includes the RequestEdited and ResponseEdited flags.
+     */
     "summary": TrafficSummary;
     "request": HTTPMessage;
 
@@ -316,4 +319,14 @@ export interface TrafficSummary {
     "responseBodySize": number | null;
     "truncated": boolean;
     "aborted": boolean;
+
+    /**
+     * RequestEdited: the request was edited in Intercept before it was sent.
+     */
+    "requestEdited": boolean;
+
+    /**
+     * ResponseEdited: the response was edited in Intercept before the browser received it.
+     */
+    "responseEdited": boolean;
 }

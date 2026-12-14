@@ -37,10 +37,15 @@ type TrafficSummary struct {
 	ResponseBodySize *int64 `json:"responseBodySize"`
 	Truncated        bool   `json:"truncated"`
 	Aborted          bool   `json:"aborted"`
+	// RequestEdited: the request was edited in Intercept before it was sent.
+	RequestEdited bool `json:"requestEdited"`
+	// ResponseEdited: the response was edited in Intercept before the browser received it.
+	ResponseEdited bool `json:"responseEdited"`
 }
 
 // TrafficDetail is one complete request with its response, ready for display.
 type TrafficDetail struct {
+	// Summary includes the RequestEdited and ResponseEdited flags.
 	Summary TrafficSummary `json:"summary"`
 	Request HTTPMessage    `json:"request"`
 	// Response is null if no response arrived.
@@ -124,6 +129,8 @@ func summarize(e *exchange) TrafficSummary {
 		ResponseBodySize: e.respBodySize,
 		Truncated:        e.truncated,
 		Aborted:          e.aborted,
+		RequestEdited:    e.requestEdited,
+		ResponseEdited:   e.responseEdited,
 	}
 }
 
