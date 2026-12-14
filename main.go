@@ -18,6 +18,7 @@ var assets embed.FS
 func init() {
 	// Registering the event gives the generated frontend bindings its data type.
 	application.RegisterEvent[TrafficSummary](eventTrafficNew)
+	application.RegisterEvent[InterceptChanged](eventInterceptChanged)
 }
 
 // main opens the traffic database, creates the application and its window, starts the
@@ -35,6 +36,10 @@ func main() {
 	// every launch; the setting is never saved.
 	up := newUpstream(goproxyTransport())
 
+	// Pauses requests while Intercept is on. It starts off at every launch, and
+	// nothing about it is saved.
+	icpt := newInterceptService()
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -47,6 +52,9 @@ func main() {
 			application.NewService(&TrafficService{store: store}),
 			application.NewService(&RepeaterService{store: store}),
 			application.NewService(&ProxyService{upstream: up}),
+			// After ProxyService: Wails shuts services down in reverse order, so
+			// Intercept releases its paused requests first.
+			application.NewService(icpt),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -70,9 +78,15 @@ func main() {
 		URL:              "/",
 	})
 
+	// Intercept's queue changes are pushed to the frontend. Set before the proxy
+	// starts, so no change is missed.
+	icpt.setNotify(func(c InterceptChanged) {
+		app.Event.Emit(eventInterceptChanged, c)
+	})
+
 	// Run the intercepting proxy in the background for the lifetime of the app.
 	// Each saved row is pushed to the frontend as it is inserted.
-	go StartProxy(store, up, func(e *exchange) {
+	go StartProxy(store, up, icpt, func(e *exchange) {
 		app.Event.Emit(eventTrafficNew, summarize(e))
 	})
 

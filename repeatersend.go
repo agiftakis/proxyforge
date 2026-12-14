@@ -84,6 +84,7 @@ const (
 	errKindCancelled = "cancelled"
 	errKindNetwork   = "network"  // the connection failed some other way
 	errKindProtocol  = "protocol" // the response wasn't valid HTTP
+	errKindGone      = "gone"     // the Intercept item is no longer paused
 )
 
 // SendError is a readable reason a send failed.

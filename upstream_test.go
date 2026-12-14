@@ -48,7 +48,7 @@ func newTestProxy(t *testing.T) *testProxy {
 
 	store := testStore(t)
 	up := newUpstream(goproxyTransport())
-	proxy := newProxy(ca, store, up, func(*exchange) {})
+	proxy := newProxy(ca, store, up, func(*exchange) {}, nil)
 	srv := httptest.NewServer(proxy)
 	t.Cleanup(srv.Close)
 	proxyURL, _ := url.Parse(srv.URL)

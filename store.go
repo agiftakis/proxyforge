@@ -35,7 +35,7 @@ import (
 const schema = `
 CREATE TABLE IF NOT EXISTS traffic (
 	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-	timestamp          TEXT    NOT NULL, -- when the request arrived, UTC
+	timestamp          TEXT    NOT NULL, -- when ProxyForge passed the request on to the website (after any Intercept pause), UTC
 	method             TEXT    NOT NULL,
 	url                TEXT    NOT NULL,
 	host               TEXT    NOT NULL,

@@ -142,58 +142,112 @@ func rebuildRequest(e *exchange) (*RawRequest, error) {
 		}
 	}
 
+	return rebuildCore(rebuildSource{
+		id:     e.id,
+		method: e.method,
+		url:    e.url,
+		u:      u,
+		scheme: scheme,
+		port:   port,
+		// Go keeps the Host header apart from the others. For intercepted HTTPS the
+		// URL was built from it, and for plain HTTP it is the absolute URL's host.
+		hostLine: u.Host,
+		header:   e.reqHeader,
+		body:     e.reqBody,
+		bodySize: e.reqBodySize,
+	}), nil
+}
+
+// rebuildSource is a request to rebuild as editable text: a stored History row
+// (Repeater) or a live paused request (Intercept).
+type rebuildSource struct {
+	id       int64 // the History row; 0 for a live request
+	method   string
+	url      string   // as shown
+	u        *url.URL // absolute, the parsed url
+	scheme   string   // http or https
+	port     int
+	hostLine string      // the value of the Host line, which comes first in the head
+	header   http.Header // as the client sent it, proxy-only headers included
+	body     []byte      // the body bytes held
+	bodySize int64       // the true size of the original body
+	// partial means body is only the start of a longer body that has not been read
+	// in full (Intercept, over 1 MiB). It is shown exactly as received, never
+	// decompressed, and the head keeps the client's own Content-Length values.
+	partial bool
+}
+
+// rebuildCore turns a request into editable text. Repeater and Intercept share
+// it, so both show a request the same way: the layout described at
+// rebuildRequest, the proxy-only headers left out as the proxy leaves them out,
+// and the same body decoding.
+func rebuildCore(src rebuildSource) *RawRequest {
 	raw := &RawRequest{
-		ID:              e.id,
-		Method:          e.method,
-		URL:             e.url,
-		Scheme:          scheme,
-		Host:            u.Hostname(),
-		Port:            port,
-		RequestBodySize: e.reqBodySize,
-		StoredBodySize:  int64(len(e.reqBody)),
+		ID:              src.id,
+		Method:          src.method,
+		URL:             src.url,
+		Scheme:          src.scheme,
+		Host:            src.u.Hostname(),
+		Port:            src.port,
+		RequestBodySize: src.bodySize,
+		StoredBodySize:  int64(len(src.body)),
 		Notes:           []string{},
 	}
-	raw.Incomplete = raw.StoredBodySize < raw.RequestBodySize
-	if raw.Incomplete {
-		raw.Notes = append(raw.Notes, fmt.Sprintf(
-			"Only %d of the original %d body bytes were stored, so this body may not reproduce the original request.",
-			raw.StoredBodySize, raw.RequestBodySize))
-	}
-
-	header, removed := forwardedHeaders(e.reqHeader, u)
-	raw.RemovedProxyHeaders = removed
-
-	body := e.reqBody
-	contentEncoding := strings.Join(header.Values("Content-Encoding"), ", ")
-	raw.Compressed = !isIdentityCoding(contentEncoding)
-	if raw.Compressed && len(body) > 0 {
-		decoded, notes, ok := decompress(contentEncoding, body)
-		if ok {
-			// A note from a successful decompression means data is missing.
-			if len(notes) > 0 {
-				raw.Incomplete = true
-				raw.Notes = append(raw.Notes, notes...)
-			}
-			body = decoded
-		} else {
-			raw.Notes = append(raw.Notes, notes...)
-			body = nil // can't decode: keep the stored bytes as binary
+	if src.partial {
+		raw.Incomplete = true
+	} else {
+		raw.Incomplete = raw.StoredBodySize < raw.RequestBodySize
+		if raw.Incomplete {
+			raw.Notes = append(raw.Notes, fmt.Sprintf(
+				"Only %d of the original %d body bytes were stored, so this body may not reproduce the original request.",
+				raw.StoredBodySize, raw.RequestBodySize))
 		}
 	}
 
-	switch {
-	case body != nil && isEditableText(body, raw.Incomplete):
-		body = trimPartialRune(body, raw.Incomplete)
-		raw.LineBreaks = lineBreakStyle(body)
-		raw.ContentEncodingRemoved = raw.Compressed && len(e.reqBody) > 0
-	case len(e.reqBody) == 0:
-		body = nil
-		raw.LineBreaks = lineBreaksNone
-	default:
-		// Binary bodies are sent exactly as stored, still compressed if they were.
-		raw.Binary = true
-		body = e.reqBody
-		raw.BodyEncoding = contentEncoding
+	header, removed := forwardedHeaders(src.header, src.u)
+	raw.RemovedProxyHeaders = removed
+
+	body := src.body
+	contentEncoding := strings.Join(header.Values("Content-Encoding"), ", ")
+	raw.Compressed = !isIdentityCoding(contentEncoding)
+	if src.partial {
+		// The rest of the body is still to come, so it is shown as received.
+		if raw.Compressed || !isEditableText(body, true) {
+			raw.Binary = true
+			raw.BodyEncoding = contentEncoding
+		} else {
+			raw.LineBreaks = lineBreakStyle(trimPartialRune(body, true))
+		}
+	} else {
+		if raw.Compressed && len(body) > 0 {
+			decoded, notes, ok := decompress(contentEncoding, body)
+			if ok {
+				// A note from a successful decompression means data is missing.
+				if len(notes) > 0 {
+					raw.Incomplete = true
+					raw.Notes = append(raw.Notes, notes...)
+				}
+				body = decoded
+			} else {
+				raw.Notes = append(raw.Notes, notes...)
+				body = nil // can't decode: keep the stored bytes as binary
+			}
+		}
+
+		switch {
+		case body != nil && isEditableText(body, raw.Incomplete):
+			body = trimPartialRune(body, raw.Incomplete)
+			raw.LineBreaks = lineBreakStyle(body)
+			raw.ContentEncodingRemoved = raw.Compressed && len(src.body) > 0
+		case len(src.body) == 0:
+			body = nil
+			raw.LineBreaks = lineBreaksNone
+		default:
+			// Binary bodies are sent exactly as stored, still compressed if they were.
+			raw.Binary = true
+			body = src.body
+			raw.BodyEncoding = contentEncoding
+		}
 	}
 	raw.Body = base64.StdEncoding.EncodeToString(body)
 	if raw.ContentEncodingRemoved {
@@ -203,16 +257,14 @@ func rebuildRequest(e *exchange) (*RawRequest, error) {
 	}
 
 	var head strings.Builder
-	fmt.Fprintf(&head, "%s %s HTTP/1.1\n", e.method, u.RequestURI())
-	// Go keeps the Host header apart from the others. For intercepted HTTPS the URL
-	// was built from it, and for plain HTTP it is the absolute URL's host.
-	fmt.Fprintf(&head, "Host: %s\n", u.Host)
+	fmt.Fprintf(&head, "%s %s HTTP/1.1\n", src.method, src.u.RequestURI())
+	fmt.Fprintf(&head, "Host: %s\n", src.hostLine)
 	contentLengths := len(header.Values("Content-Length"))
 	for _, name := range slices.Sorted(maps.Keys(header)) {
 		switch {
 		case strings.EqualFold(name, "Host"):
 			continue
-		case strings.EqualFold(name, "Content-Length"):
+		case strings.EqualFold(name, "Content-Length") && !src.partial:
 			// Several conflicting lengths are dropped; sending sets the right one.
 			if contentLengths == 1 {
 				fmt.Fprintf(&head, "%s: %d\n", name, len(body))
@@ -221,12 +273,13 @@ func rebuildRequest(e *exchange) (*RawRequest, error) {
 		case strings.EqualFold(name, "Content-Encoding") && raw.ContentEncodingRemoved:
 			continue
 		}
+		// A partial body keeps the client's own Content-Length, written here.
 		for _, value := range header[name] {
 			fmt.Fprintf(&head, "%s: %s\n", name, value)
 		}
 	}
 	raw.Head = strings.TrimSuffix(head.String(), "\n")
-	return raw, nil
+	return raw
 }
 
 // forwardedHeaders returns the request headers as the proxy forwarded them to the

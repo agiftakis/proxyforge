@@ -35,6 +35,66 @@ export interface DecodedBody {
 }
 
 /**
+ * DropResult is Drop's reply.
+ */
+export interface DropResult {
+    /**
+     * only ever kind gone
+     */
+    "error": SendError | null;
+}
+
+/**
+ * ForwardResult is Forward's reply.
+ */
+export interface ForwardResult {
+    /**
+     * Error is set if nothing was forwarded: kind gone or invalid.
+     */
+    "error": SendError | null;
+
+    /**
+     * Edited means the request was sent with the user's changes.
+     */
+    "edited": boolean;
+
+    /**
+     * HostMismatch means the Host header names a different host than the target.
+     */
+    "hostMismatch": boolean;
+
+    /**
+     * HostHeader is the Host header as sent.
+     */
+    "hostHeader": string;
+
+    /**
+     * HostGenerated means the edited request had no Host header, so one was added.
+     */
+    "hostGenerated": boolean;
+
+    /**
+     * EncodingMismatch means Content-Encoding as sent doesn't describe the body as sent.
+     */
+    "encodingMismatch": boolean;
+
+    /**
+     * ContentLengthIgnored means a typed Content-Length was replaced by the real length.
+     */
+    "contentLengthIgnored": boolean;
+
+    /**
+     * SentChunked means the body was sent in chunks rather than with a Content-Length.
+     */
+    "sentChunked": boolean;
+
+    /**
+     * Notes explains anything else about how the request was sent.
+     */
+    "notes": string[] | null;
+}
+
+/**
  * HTTPHeader is a single header line. Repeated headers appear once per value.
  */
 export interface HTTPHeader {
@@ -48,6 +108,155 @@ export interface HTTPHeader {
 export interface HTTPMessage {
     "headers": HTTPHeader[] | null;
     "body": DecodedBody;
+}
+
+/**
+ * InterceptChanged is the payload of every intercept:changed event. It never holds
+ * body bytes.
+ */
+export interface InterceptChanged {
+    /**
+     * Seq goes up by 1 with every change, so late events can be recognised.
+     */
+    "seq": number;
+
+    /**
+     * Reason is paused, resolved, settings or snapshot (ListPaused's reply). A
+     * settings change that released paused requests lists them in Resolved.
+     */
+    "reason": string;
+    "resolved": InterceptResolved[] | null;
+    "settings": InterceptSettings;
+
+    /**
+     * Items are the paused requests, in arrival order.
+     */
+    "items": InterceptSummary[] | null;
+    "counts": InterceptCounts;
+}
+
+/**
+ * InterceptCounts are totals since launch.
+ */
+export interface InterceptCounts {
+    /**
+     * paused now
+     */
+    "paused": number;
+
+    /**
+     * sent on unchanged
+     */
+    "forwarded": number;
+
+    /**
+     * sent on after editing
+     */
+    "edited": number;
+
+    /**
+     * dropped by the user, or when ProxyForge closed
+     */
+    "dropped": number;
+
+    /**
+     * dropped when their auto-drop time ran out
+     */
+    "timedOut": number;
+
+    /**
+     * turned away because the queue was full
+     */
+    "queueFull": number;
+}
+
+/**
+ * InterceptDetail is one paused request, rebuilt for display like Repeater's.
+ */
+export interface InterceptDetail {
+    "itemId": number;
+    "arrival": string;
+    "deadline": string;
+
+    /**
+     * Request.ID is always 0: the request is live, not from History.
+     */
+    "request": RawRequest;
+
+    /**
+     * BodyIncomplete means the body is over 1 MiB and only its first 1 MiB is shown.
+     */
+    "bodyIncomplete": boolean;
+
+    /**
+     * BodyReadOnly means the body can't be edited; Forward ignores any body sent back.
+     */
+    "bodyReadOnly": boolean;
+}
+
+/**
+ * InterceptDetailResult is GetPaused's reply. Exactly one of its fields is set.
+ */
+export interface InterceptDetailResult {
+    /**
+     * kind gone if the request is no longer paused
+     */
+    "error": SendError | null;
+    "detail": InterceptDetail | null;
+}
+
+/**
+ * InterceptResolved is what happened to one request.
+ */
+export interface InterceptResolved {
+    /**
+     * 0 for a request turned away because the queue was full
+     */
+    "id": number;
+    "outcome": string;
+}
+
+/**
+ * InterceptSettings decide which requests Intercept pauses. They live in memory
+ * only: every launch starts with Intercept off and the defaults.
+ */
+export interface InterceptSettings {
+    "enabled": boolean;
+
+    /**
+     * SkipStaticFiles lets images, stylesheets, scripts, fonts and media through.
+     */
+    "skipStaticFiles": boolean;
+
+    /**
+     * HostFilter, if set, pauses only hosts containing one of its comma-separated fragments.
+     */
+    "hostFilter": string;
+
+    /**
+     * AutoDropAfter is how long a request may stay paused: 30s, 2m, 5m or 15m.
+     */
+    "autoDropAfter": string;
+}
+
+/**
+ * InterceptSummary is one paused request in the queue.
+ */
+export interface InterceptSummary {
+    "id": number;
+    "method": string;
+    "host": string;
+
+    /**
+     * including any query string
+     */
+    "path": string;
+    "arrival": string;
+
+    /**
+     * when it will be dropped automatically
+     */
+    "deadline": string;
 }
 
 /**

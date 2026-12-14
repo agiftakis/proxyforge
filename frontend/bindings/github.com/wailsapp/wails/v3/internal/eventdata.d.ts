@@ -12,6 +12,7 @@ import type * as main$0 from "../../../../agiftakis/proxyforge/models.js";
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "intercept:changed": main$0.InterceptChanged;
             "traffic:new": main$0.TrafficSummary;
         }
     }
