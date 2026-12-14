@@ -648,11 +648,11 @@ func TestUnchangedForwardUntouched(t *testing.T) {
 	}
 }
 
-func TestChangedSubmissionRejectedForNow(t *testing.T) {
+func TestUnchangedSubmissionRules(t *testing.T) {
 	env := newICEnv(t)
 	tg := newICTarget(t, false)
 	svc := enabledService()
-	p := env.start(t, svc, false)
+	p := env.start(t, svc, true)
 
 	body := []byte("line one\r\nline two\r\n")
 	done := p.send(icRequest(t, "POST", tg.url+"/form", body))
@@ -660,20 +660,12 @@ func TestChangedSubmissionRejectedForNow(t *testing.T) {
 	d := pausedDetail(t, svc, item.ID)
 	b64 := base64.StdEncoding.EncodeToString
 
-	attempts := map[string][2]string{
-		"extra header": {d.Request.Head + "\nX-New: 1", d.Request.Body},
-		"changed line": {strings.Replace(d.Request.Head, "POST", "PUT", 1), d.Request.Body},
-		"changed body": {d.Request.Head, b64([]byte("line one\nline 2\n"))},
-		"empty body":   {d.Request.Head, ""},
-	}
-	for name, a := range attempts {
-		res := svc.Forward(item.ID, a[0], a[1])
-		if res.Error == nil || res.Error.Kind != errKindInvalid || res.Error.Message != editingNotBuilt {
-			t.Errorf("%s: %+v", name, res.Error)
+	// Invalid base64 for an editable body is refused, whether or not the head changed.
+	for name, head := range map[string]string{"unchanged head": d.Request.Head, "changed head": d.Request.Head + "\nX-New: 1"} {
+		res := svc.Forward(item.ID, head, "not base64!")
+		if res.Error == nil || res.Error.Kind != errKindInvalid || !strings.Contains(res.Error.Message, "base64") {
+			t.Errorf("invalid base64, %s: %+v", name, res.Error)
 		}
-	}
-	if res := svc.Forward(item.ID, d.Request.Head, "not base64!"); res.Error == nil || res.Error.Kind != errKindInvalid {
-		t.Errorf("invalid base64: %+v", res.Error)
 	}
 	still := svc.ListPaused().Items
 	if len(still) != 1 || still[0].ID != item.ID || still[0].Deadline != item.Deadline {
@@ -690,6 +682,12 @@ func TestChangedSubmissionRejectedForNow(t *testing.T) {
 	icWait(t, done)
 	if h := tg.next(t); !bytes.Equal(h.body, body) {
 		t.Errorf("website received %q", h.body)
+	}
+	if rows := waitRows(t, p.store, 1); rows[0].requestEdited {
+		t.Error("History says the request was edited")
+	}
+	if c := svc.ListPaused().Counts; c.Forwarded != 1 || c.Edited != 0 {
+		t.Errorf("counts %+v", c)
 	}
 }
 

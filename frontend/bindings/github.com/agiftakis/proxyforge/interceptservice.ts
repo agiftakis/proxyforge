@@ -33,10 +33,14 @@ export function DropAll(): $CancellablePromise<number> {
 
 /**
  * Forward sends a paused request on. head and bodyB64 are the request as the
- * user submitted it; for now they must be unchanged from what GetPaused showed
- * (line-break differences aside). A read-only body is ignored. Anything changed
- * is refused with kind invalid, and the request stays paused with the same
- * deadline.
+ * user submitted it. If they are what GetPaused showed (line-break style and
+ * trailing blank lines aside), the original request goes out untouched.
+ * Otherwise the request is rebuilt from them (see buildEdited) and sent with
+ * outcome forwarded-edited. A read-only body is never taken from the submission:
+ * the original bytes are always sent.
+ * 
+ * An edit that can't be sent is refused with kind invalid, and the request stays
+ * paused with the same deadline: nothing is sent.
  */
 export function Forward(id: number, head: string, bodyB64: string): $CancellablePromise<$models.ForwardResult | null> {
     return $Call.ByID(3037775076, id, head, bodyB64);

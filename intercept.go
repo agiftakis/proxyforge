@@ -39,7 +39,7 @@ var autoDropDurations = map[string]time.Duration{
 // Outcomes of a paused request, and of a request turned away because the queue was full.
 const (
 	outcomeForwarded          = "forwarded"
-	outcomeForwardedEdited    = "forwarded-edited" // used from Part 3a-3
+	outcomeForwardedEdited    = "forwarded-edited"
 	outcomeForwardedAll       = "forwarded-all"
 	outcomeForwardedTurnedOff = "forwarded-turned-off"
 	outcomeDropped            = "dropped"
@@ -56,9 +56,6 @@ const (
 	generatedInterceptQueueFull = "intercept-queue-full"
 	generatedInterceptShutdown  = "intercept-shutdown"
 )
-
-// editingNotBuilt is the reply to a Forward whose head or body was changed.
-const editingNotBuilt = "Editing a paused request isn't built yet. Forward it unchanged or drop it."
 
 // InterceptSettings decide which requests Intercept pauses. They live in memory
 // only: every launch starts with Intercept off and the defaults.
@@ -166,8 +163,8 @@ type DropResult struct {
 // interceptDecision is what to do with one paused request.
 type interceptDecision struct {
 	outcome string
-	// request, if set, is sent instead of the original (an edited request, from
-	// Part 3a-3). Nil sends the original request with its body restored.
+	// request, if set, is sent instead of the original (an edited request, built
+	// by buildEdited). Nil sends the original request with its body restored.
 	request *http.Request
 	// Part 3d adds a field here asking to pause the response once forwarded.
 }
@@ -319,35 +316,48 @@ func (s *InterceptService) GetPaused(id int64) *InterceptDetailResult {
 }
 
 // Forward sends a paused request on. head and bodyB64 are the request as the
-// user submitted it; for now they must be unchanged from what GetPaused showed
-// (line-break differences aside). A read-only body is ignored. Anything changed
-// is refused with kind invalid, and the request stays paused with the same
-// deadline.
+// user submitted it. If they are what GetPaused showed (line-break style and
+// trailing blank lines aside), the original request goes out untouched.
+// Otherwise the request is rebuilt from them (see buildEdited) and sent with
+// outcome forwarded-edited. A read-only body is never taken from the submission:
+// the original bytes are always sent.
+//
+// An edit that can't be sent is refused with kind invalid, and the request stays
+// paused with the same deadline: nothing is sent.
 func (s *InterceptService) Forward(id int64, head string, bodyB64 string) *ForwardResult {
-	result := &ForwardResult{Notes: []string{}}
+	fail := func(err *SendError) *ForwardResult { return &ForwardResult{Error: err, Notes: []string{}} }
 	s.mu.Lock()
 	item, ok := s.items[id]
 	if !ok {
-		result.Error = s.goneLocked(id)
+		gone := s.goneLocked(id)
 		s.mu.Unlock()
-		return result
+		return fail(gone)
 	}
 	s.mu.Unlock()
 
-	// The item's request and view never change once paused, so they are compared
-	// without the lock.
+	// The item's request and view never change once paused, so they are compared,
+	// and an edited request built, without the lock.
 	unchanged, err := item.unchanged(head, bodyB64)
 	if err != nil {
-		result.Error = &SendError{Kind: errKindInvalid, Message: err.Error()}
-		return result
+		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
 	}
-	if !unchanged {
-		result.Error = &SendError{Kind: errKindInvalid, Message: editingNotBuilt}
-		return result
+	if unchanged {
+		if gone := s.resolve(id, interceptDecision{outcome: outcomeForwarded}); gone != nil {
+			return fail(gone)
+		}
+		return &ForwardResult{Notes: []string{}}
 	}
 
-	if gone := s.resolve(id, interceptDecision{outcome: outcomeForwarded}); gone != nil {
-		result.Error = gone
+	// Built and checked before deciding, so an edit that can't be sent never
+	// consumes the item.
+	req, result, err := item.buildEdited(head, bodyB64)
+	if err != nil {
+		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
+	}
+	if gone := s.resolve(id, interceptDecision{outcome: outcomeForwardedEdited, request: req}); gone != nil {
+		// Something else decided first. req is dropped without reading from it:
+		// its body may be the original stream, which the winner may still send.
+		return fail(gone)
 	}
 	return result
 }

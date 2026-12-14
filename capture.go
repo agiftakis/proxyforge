@@ -22,14 +22,20 @@ const maxStoredBody = 1 << 20 // 1 MB
 //
 // It works here rather than in goproxy's OnResponse hook because goproxy drops
 // Content-Length from any response whose body a hook replaces.
+//
+// req is the request as the earlier hooks returned it: for a request edited in
+// Intercept, the rebuilt one, which is what goes to the website. Its context
+// carries interceptEditedKey; goproxy's ctx.Req, the browser's original, never does.
 func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http.Request, forward http.RoundTripper) goproxy.RoundTripper {
+	edited, _ := req.Context().Value(interceptEditedKey{}).(bool)
 	e := &exchange{
 		timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		method:    req.Method,
 		url:       req.URL.String(),
 		host:      req.URL.Host,
 		// Copied now, as the client sent them: goproxy strips some before forwarding.
-		reqHeader: req.Header.Clone(),
+		reqHeader:     historyRequestHeader(req.Header),
+		requestEdited: edited,
 	}
 
 	return goproxy.RoundTripperFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Response, error) {
@@ -80,6 +86,17 @@ func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http
 		resp.Body = &bodyRecorder{ReadCloser: resp.Body, onClose: func(r recording) { save(r, true) }}
 		return resp, nil
 	})
+}
+
+// historyRequestHeader copies request headers for History. A User-Agent whose
+// only value is empty is left out: Go never sends an empty User-Agent (an empty
+// value is how a request asks for none), so the website never received one.
+func historyRequestHeader(h http.Header) http.Header {
+	out := h.Clone()
+	if ua := out["User-Agent"]; len(ua) == 1 && ua[0] == "" {
+		delete(out, "User-Agent")
+	}
+	return out
 }
 
 // isEventStream reports whether resp is an open-ended stream of server-sent events.
