@@ -499,6 +499,78 @@ func TestEditUserAgentRemoved(t *testing.T) {
 	}
 }
 
+func TestEditTrailerNotSentOrRecorded(t *testing.T) {
+	env := newICEnv(t)
+	for _, mode := range icModes {
+		t.Run(mode.name, func(t *testing.T) {
+			tg := newICTarget(t, mode.tls)
+			svc := enabledService()
+			p := env.start(t, svc, true)
+
+			done, id, d := pauseOne(t, p, icRequest(t, "GET", tg.url+"/trailer", nil))
+			res := mustForwardEdited(t, svc, id, setHeadLine(d.Request.Head, "Trailer", "X-Sum"), d.Request.Body)
+			if !hasNote(res, "The Trailer line was left out") {
+				t.Errorf("notes %q", res.Notes)
+			}
+			icWait(t, done)
+			if h := tg.next(t); len(rawHeadLines(h.raw, "Trailer")) != 0 {
+				t.Errorf("website received %q", h.raw)
+			}
+			full, err := p.store.get(waitRows(t, p.store, 1)[0].id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := full.reqHeader["Trailer"]; ok || !full.requestEdited {
+				t.Errorf("History headers %v, edited %v", full.reqHeader, full.requestEdited)
+			}
+			shown, err := rebuildRequest(full)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(strings.ToLower(shown.Head), "\ntrailer:") {
+				t.Errorf("History head:\n%s", shown.Head)
+			}
+		})
+	}
+}
+
+func TestEditSecondUserAgentNotRecorded(t *testing.T) {
+	env := newICEnv(t)
+	for _, mode := range icModes {
+		t.Run(mode.name, func(t *testing.T) {
+			tg := newICTarget(t, mode.tls)
+			svc := enabledService()
+			p := env.start(t, svc, true)
+
+			done, id, d := pauseOne(t, p, icRequest(t, "GET", tg.url+"/two-ua", nil))
+			head := setHeadLine(d.Request.Head, "User-Agent", "first-agent/1.0")
+			head += "\nUser-Agent: second-agent/2.0"
+			res := mustForwardEdited(t, svc, id, head, d.Request.Body)
+			if !hasNote(res, "Only the first User-Agent line was sent") {
+				t.Errorf("notes %q", res.Notes)
+			}
+			icWait(t, done)
+			if h := tg.next(t); !slices.Equal(rawHeadLines(h.raw, "User-Agent"), []string{"first-agent/1.0"}) {
+				t.Errorf("website received %q", h.raw)
+			}
+			full, err := p.store.get(waitRows(t, p.store, 1)[0].id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := full.reqHeader["User-Agent"]; !slices.Equal(got, []string{"first-agent/1.0"}) || !full.requestEdited {
+				t.Errorf("History User-Agent %q, edited %v", got, full.requestEdited)
+			}
+			shown, err := rebuildRequest(full)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(shown.Head, "second-agent") || !strings.Contains(shown.Head, "\nUser-Agent: first-agent/1.0") {
+				t.Errorf("History head:\n%s", shown.Head)
+			}
+		})
+	}
+}
+
 func TestCaptureOmitsEmptyUserAgent(t *testing.T) {
 	env := newICEnv(t)
 	tg := newICTarget(t, false)

@@ -94,7 +94,8 @@ func (item *pausedItem) buildEdited(head, bodyB64 string) (*http.Request, *Forwa
 
 	// The headers, one Add per line. Host, Content-Length and Transfer-Encoding
 	// are taken out: Go writes the Host line from req.Host and the framing from
-	// the body actually sent.
+	// the body actually sent. Trailer and any User-Agent after the first are
+	// taken out too, because Go never sends them, so History never records them.
 	header := http.Header{}
 	hostAt, hostValue := 0, ""
 	var typedLengths []string
@@ -125,8 +126,12 @@ func (item *pausedItem) buildEdited(head, bodyB64 string) (*http.Request, *Forwa
 			continue
 		case "Trailer":
 			typedTrailer = true
+			continue
 		case "User-Agent":
 			userAgents++
+			if userAgents > 1 {
+				continue
+			}
 		}
 		header.Add(h.name, h.value)
 	}

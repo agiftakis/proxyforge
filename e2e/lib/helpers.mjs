@@ -39,6 +39,7 @@ export function curl(...args) {
   try {
     return execFileSync(curlExe, ["-x", `http://${host}:${ports.proxy}`, "-sS", "-m", "20", ...args], {
       stdio: ["ignore", "pipe", "pipe"],
+      maxBuffer: 64 << 20, // Node's default 1 MiB is too small for some outputs
     }).toString();
   } catch (e) {
     return `ERR ${e.stderr}`;

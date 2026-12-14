@@ -18,14 +18,51 @@ const e2eDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repo = path.dirname(e2eDir);
 const frontend = path.join(repo, "frontend");
 
+// The output buffer for commands whose output is read. Node's default, 1 MiB, is
+// too small for netstat after many test runs (thousands of TIME_WAIT connections).
+const maxBuffer = 64 << 20;
+
 let tempDir = null;
 const children = []; // { name, child }
 
+/**
+ * Stops the run when the runner itself fails: stops the processes it started,
+ * shows the end of their logs, removes its temp folder, and exits non-zero.
+ */
 function fail(message) {
   console.error(`\nE2E STOPPED: ${message}`);
   stopChildren();
-  if (tempDir) console.error(`Logs and screenshots are kept in: ${tempDir}`);
+  printLogTails();
+  removeTempDir();
   process.exit(1);
+}
+
+/** Prints the end of each started process's log, before the temp folder goes. */
+function printLogTails() {
+  if (!tempDir) return;
+  for (const name of ["targetsrv", "app"]) {
+    const log = path.join(tempDir, `${name}.log`);
+    try {
+      const lines = fs.readFileSync(log, "utf8").trimEnd().split("\n").slice(-40);
+      if (lines.join("") !== "") console.error(`\n--- last lines of ${name}.log ---\n${lines.join("\n")}`);
+    } catch {
+      // Not started yet.
+    }
+  }
+}
+
+/** Removes this run's own temp folder, if it made one. */
+function removeTempDir() {
+  if (!tempDir) return;
+  const dir = tempDir;
+  tempDir = null;
+  try {
+    // The WebView's processes can hold files open for a moment after stopping.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    console.error(`Temp folder removed: ${dir}`);
+  } catch (e) {
+    console.error(`Could not remove the temp folder ${dir}: ${e.message}`);
+  }
 }
 
 function step(message) {
@@ -116,7 +153,7 @@ function checkNodeModules() {
 
 /** The repo's untracked and ignored paths, to spot anything a run leaves behind. */
 function repoLeftovers() {
-  const out = execFileSync("git", ["status", "--porcelain", "--ignored", "--untracked-files=all"], { cwd: repo }).toString();
+  const out = execFileSync("git", ["status", "--porcelain", "--ignored", "--untracked-files=all"], { cwd: repo, maxBuffer }).toString();
   return new Set(out.split("\n").filter((l) => l.startsWith("??") || l.startsWith("!!")).map((l) => l.slice(3).trim()));
 }
 
@@ -172,7 +209,7 @@ async function waitUntil(what, check, ms = 60000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     for (const { name, child } of children) {
-      if (child.exited) fail(`${name} exited early (code ${child.exitCode_}). See ${path.join(tempDir, `${name}.log`)}`);
+      if (child.exited) fail(`${name} exited early (code ${child.exitCode_}). The end of its log is shown below.`);
     }
     if (await check()) return;
     await new Promise((r) => setTimeout(r, 250));
@@ -191,7 +228,7 @@ async function appWindowReady() {
 
 /** Fails if any of the kit's ports is listening on anything but 127.0.0.1. */
 function checkLoopbackOnly() {
-  const out = execFileSync("netstat", ["-ano"]).toString();
+  const out = execFileSync("netstat", ["-ano"], { maxBuffer }).toString();
   for (const port of requiredFreePorts) {
     const listeners = out
       .split("\n")
@@ -275,6 +312,9 @@ process.on("SIGINT", () => {
   fail("the run was interrupted");
 });
 process.on("exit", stopChildren);
+// Errors thrown outside the awaited code below (an event handler, a stray promise).
+process.on("uncaughtException", (e) => fail(`the runner crashed: ${e?.stack ?? e}`));
+process.on("unhandledRejection", (e) => fail(`the runner crashed: ${e?.stack ?? e}`));
 
 step("Safety checks");
 checkNoDebugPortInRealBuild();
@@ -285,53 +325,70 @@ checkNodeModules();
 const leftoversBefore = repoLeftovers();
 
 tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "proxyforge-e2e-"));
-console.log(`Temp folder: ${tempDir}`);
-buildAll();
+// From here on, whatever happens, the finally block stops the processes this run
+// started (by PID) and removes its temp folder. The one exception is a run that
+// completes with failing checks: its logs and screenshots are kept to look at.
+// fail() exits at once, so it does the same cleanup itself.
+let keepTempDir = false;
+try {
+  console.log(`Temp folder: ${tempDir}`);
+  buildAll();
 
-step("Starting the target server and the test app");
-const appData = path.join(tempDir, "appdata");
-fs.mkdirSync(appData);
-start("targetsrv", path.join(tempDir, "targetsrv.exe"), [
-  "-log", path.join(tempDir, "received.jsonl"),
-  "-http", `${host}:${ports.target}`,
-  "-https", `${host}:${ports.targetTls}`,
-], process.env);
-// APPDATA points at the temp folder, so the real traffic.db and CA are never used.
-const app = start("app", path.join(tempDir, "proxyforge-e2e.exe"), [], { ...process.env, APPDATA: appData });
+  step("Starting the target server and the test app");
+  const appData = path.join(tempDir, "appdata");
+  fs.mkdirSync(appData);
+  start("targetsrv", path.join(tempDir, "targetsrv.exe"), [
+    "-log", path.join(tempDir, "received.jsonl"),
+    "-http", `${host}:${ports.target}`,
+    "-https", `${host}:${ports.targetTls}`,
+  ], process.env);
+  // APPDATA points at the temp folder, so the real traffic.db and CA are never used.
+  const app = start("app", path.join(tempDir, "proxyforge-e2e.exe"), [], { ...process.env, APPDATA: appData });
 
-await waitUntil("the target server", async () => (await isListening(ports.target)) && (await isListening(ports.targetTls)));
-await waitUntil("the test app's proxy and window", async () => (await isListening(ports.proxy)) && (await appWindowReady()));
-if (!fs.existsSync(path.join(appData, "ProxyForge", "traffic.db"))) {
-  fail("The test app did not create its database in the temp folder, so it may be using real app data.");
+  await waitUntil("the target server", async () => (await isListening(ports.target)) && (await isListening(ports.targetTls)));
+  await waitUntil("the test app's proxy and window", async () => (await isListening(ports.proxy)) && (await appWindowReady()));
+  if (!fs.existsSync(path.join(appData, "ProxyForge", "traffic.db"))) {
+    fail("The test app did not create its database in the temp folder, so it may be using real app data.");
+  }
+  console.log(`Test app data is isolated in ${path.join(appData, "ProxyForge")}`);
+  checkLoopbackOnly();
+
+  const results = [];
+  for (const suite of suites) {
+    step(`Suite: ${suite}`);
+    showWindow(app.pid);
+    results.push(await runSuite(suite));
+  }
+
+  stopChildren();
+
+  step("Results");
+  for (const r of results) console.log(`${r.name}: ${r.passed} passed, ${r.failed} failed`);
+  const passed = results.reduce((n, r) => n + r.passed, 0);
+  const failed = results.reduce((n, r) => n + r.failed, 0);
+  console.log(`TOTAL: ${passed} passed, ${failed} failed`);
+
+  const leftovers = [...repoLeftovers()].filter((p) => !leftoversBefore.has(p) && !p.startsWith("frontend/dist"));
+  if (leftovers.length > 0) {
+    console.log(`FAIL the run left files in the repo: ${leftovers.join(", ")}`);
+  }
+
+  if (failed > 0 || leftovers.length > 0) {
+    keepTempDir = true;
+    console.error(`\nE2E FAILED. Logs and screenshots are kept in: ${tempDir}`);
+    process.exitCode = 1;
+  } else {
+    // The WebView's processes can hold files open for a moment after stopping.
+    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    tempDir = null;
+    console.log("\nE2E PASSED. Temp folder removed.");
+  }
+} catch (e) {
+  console.error(`\nE2E STOPPED: the runner crashed: ${e?.stack ?? e}`);
+  process.exitCode = 1;
+  printLogTails();
+} finally {
+  stopChildren();
+  if (!keepTempDir) removeTempDir();
 }
-console.log(`Test app data is isolated in ${path.join(appData, "ProxyForge")}`);
-checkLoopbackOnly();
-
-const results = [];
-for (const suite of suites) {
-  step(`Suite: ${suite}`);
-  showWindow(app.pid);
-  results.push(await runSuite(suite));
-}
-
-stopChildren();
-
-step("Results");
-for (const r of results) console.log(`${r.name}: ${r.passed} passed, ${r.failed} failed`);
-const passed = results.reduce((n, r) => n + r.passed, 0);
-const failed = results.reduce((n, r) => n + r.failed, 0);
-console.log(`TOTAL: ${passed} passed, ${failed} failed`);
-
-const leftovers = [...repoLeftovers()].filter((p) => !leftoversBefore.has(p) && !p.startsWith("frontend/dist"));
-if (leftovers.length > 0) {
-  console.log(`FAIL the run left files in the repo: ${leftovers.join(", ")}`);
-}
-
-if (failed > 0 || leftovers.length > 0) {
-  console.error(`\nE2E FAILED. Logs and screenshots are kept in: ${tempDir}`);
-  process.exit(1);
-}
-
-// The WebView's processes can hold files open for a moment after stopping.
-fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-console.log("\nE2E PASSED. Temp folder removed.");
+if (process.exitCode) process.exit(process.exitCode);
