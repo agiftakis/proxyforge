@@ -3,7 +3,9 @@ import { getRawRequest, type RawRequest } from './api/repeater'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { Sidebar, type Section } from './components/Sidebar'
 import { HistoryScreen } from './features/history/HistoryScreen'
+import { InterceptScreen } from './features/intercept/InterceptScreen'
 import { RepeaterScreen } from './features/repeater/RepeaterScreen'
+import { useIntercept } from './hooks/useIntercept'
 import { isDraftEdited, useRepeater } from './hooks/useRepeater'
 import { useUpstreamCerts } from './hooks/useUpstreamCerts'
 
@@ -12,6 +14,8 @@ function App() {
   // Held here so Repeater keeps its request and response while other screens are open.
   const repeater = useRepeater();
   const { draft, open } = repeater;
+  // Held here too, so paused requests and their drafts survive switching screens.
+  const intercept = useIntercept();
   // A request waiting for the user to confirm it may replace an edited one.
   const [pending, setPending] = useState<RawRequest | null>(null);
   // The proxy's certificate setting, shown in the sidebar and in Proxy History.
@@ -22,23 +26,37 @@ function App() {
     setSection('repeater');
   }, [open]);
 
-  // Rejects with the reason if the request can't be sent to Repeater.
-  const sendToRepeater = useCallback(async (id: number) => {
-    const raw = await getRawRequest(id);
+  // Opens a request in Repeater, first asking if it would replace an edited one.
+  // It comes from History (by id) or from Intercept (directly).
+  const offerToRepeater = useCallback((raw: RawRequest) => {
     if (draft && isDraftEdited(draft)) setPending(raw);
     else openInRepeater(raw);
   }, [draft, openInRepeater]);
 
-  // Both screens stay mounted, so history keeps updating and keeps its selection.
+  // Rejects with the reason if the request can't be sent to Repeater.
+  const sendToRepeater = useCallback(async (id: number) => {
+    offerToRepeater(await getRawRequest(id));
+  }, [offerToRepeater]);
+
+  // Every screen stays mounted, so history keeps updating and keeps its selection.
+  // Intercept comes last in the DOM, after the screens the e2e suites query by order.
   return (
     <div className="flex h-full">
-      <Sidebar active={section} onSelect={setSection} upstreamCerts={upstreamCerts} />
+      <Sidebar
+        active={section}
+        onSelect={setSection}
+        upstreamCerts={upstreamCerts}
+        intercept={{ enabled: intercept.settings?.enabled ?? false, paused: intercept.items.length }}
+      />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className={section === 'history' ? 'contents' : 'hidden'}>
           <HistoryScreen onSendToRepeater={sendToRepeater} ignoringCertErrors={upstreamCerts.ignoring} />
         </div>
         <div className={section === 'repeater' ? 'contents' : 'hidden'}>
           <RepeaterScreen repeater={repeater} active={section === 'repeater'} onOpenHistory={() => setSection('history')} />
+        </div>
+        <div className={section === 'intercept' ? 'contents' : 'hidden'}>
+          <InterceptScreen intercept={intercept} active={section === 'intercept'} onSendToRepeater={offerToRepeater} />
         </div>
       </main>
 

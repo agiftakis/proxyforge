@@ -99,8 +99,9 @@ export function RequestEditor({ draft, port, disabled, onChange }: Props) {
 
       <ul className="flex flex-col gap-1 border-t border-line pt-3 text-xs text-faint" aria-label="About this request">
         <li>
-          Rebuilt from stored data: header names use standard capitalisation and are sorted by name, and the version is
-          HTTP/1.1, so it may differ from what the browser sent.
+          {source.id === 0 ? "Copied from a request paused in Intercept, with its edits" : "Rebuilt from stored data"}:
+          header names use standard capitalisation and are sorted by name, and the version is HTTP/1.1, so it may differ
+          from what the browser sent.
         </li>
         <li>
           Proxy-only headers were removed from the rebuilt request

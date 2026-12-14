@@ -49,9 +49,16 @@ export function RepeaterScreen({ repeater, active, onOpenHistory }: Props) {
         <h1 className="mr-2 text-lg font-semibold">Repeater</h1>
         {draft && (
           <>
-            <span className="mr-2 font-mono text-sm text-faint" title="The history row this copy came from">
-              #{draft.source.id}
-            </span>
+            {draft.source.id === 0 ? (
+              // A copy of a paused request: it has no history row.
+              <span className="mr-2 text-sm text-faint" title="A copy of a request paused in Intercept">
+                from Intercept
+              </span>
+            ) : (
+              <span className="mr-2 font-mono text-sm text-faint" title="The history row this copy came from">
+                #{draft.source.id}
+              </span>
+            )}
             <select
               aria-label="Scheme"
               value={draft.scheme}

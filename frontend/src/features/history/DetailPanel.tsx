@@ -56,6 +56,11 @@ export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
             Can't send to Repeater: {repeaterError.message}
           </p>
         )}
+        {summary.requestEdited && (
+          <p data-testid="history-edited-detail" className="mb-2 font-sans text-sm text-special">
+            This request was edited in Intercept before it was sent.
+          </p>
+        )}
         <p className="break-all">
           <Method method={summary.method} /> {summary.url}
         </p>
