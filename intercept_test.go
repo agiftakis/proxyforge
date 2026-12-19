@@ -131,6 +131,7 @@ func newICEnv(t *testing.T) *icEnv {
 	t.Helper()
 	appData := t.TempDir()
 	t.Setenv("APPDATA", appData)
+	t.Setenv("XDG_CONFIG_HOME", appData)
 	ca, _, err := loadOrCreateCA()
 	if err != nil {
 		t.Fatal(err)

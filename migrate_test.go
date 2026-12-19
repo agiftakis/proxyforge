@@ -268,6 +268,7 @@ func TestMigrateRefusesOtherVersions(t *testing.T) {
 func TestOpenStoreFreshDatabase(t *testing.T) {
 	appData := t.TempDir()
 	t.Setenv("APPDATA", appData)
+	t.Setenv("XDG_CONFIG_HOME", appData)
 
 	store, path, err := openStore()
 	if err != nil {
