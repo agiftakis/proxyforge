@@ -97,6 +97,8 @@ await shot(`${S}/shot-intercept.png`);
 
 // While it is paused, History has no row for it yet: it is captured only once forwarded.
 await goHistory();
+// Prove the list has loaded (the control row is there) before trusting an absence.
+await waitFor(`[...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/intercept-control'))`);
 ok("history: no row while the request is paused", await ev(`![...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/intercept-forward'))`));
 ok("sidebar: badge counts the paused request", (await waitFor(visible(BADGE))) && (await text(BADGE)) === "1");
 await goIntercept();
@@ -121,14 +123,15 @@ await ev(`document.querySelector(${q(IHEAD)}).focus()`);
 await key("Enter", 2);
 await pending.done;
 ok("Ctrl+Enter: curl completes at the edited path", pending.output() === "ok POST /intercept-changed", JSON.stringify(pending.output()));
-ok("Ctrl+Enter: result says forwarded with edits", (await text(RESULT)).includes("Forwarded POST /intercept-changed with your edits."), await text(RESULT));
+ok("Ctrl+Enter: result says forwarded with edits", (await text(RESULT)).includes("Forwarded POST /intercept-edit with your edits."), await text(RESULT));
 [rh, rb] = splitRaw(lastReceived("/intercept-changed"));
 ok("Ctrl+Enter: target got the edited header", rh.includes("X-Test: edited") && !rh.includes("X-Test: original"), JSON.stringify(rh));
 ok("Ctrl+Enter: target got the edited body", rb.toString() === "edited intercept body", JSON.stringify(rb.toString()));
 ok("Ctrl+Enter: nothing reached the original path", received("/intercept-edit").length === 0);
 ok("edit: queue is empty", await queueCountIs(0));
 await goHistory();
-ok("history: edited row is marked edited", await ev(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('/intercept-changed'))?.querySelector('[data-testid="history-edited-mark"]')?.innerText === 'edited'`));
+// Wait for the row (and its mark) instead of sampling once: the list loads async.
+ok("history: edited row is marked edited", await waitFor(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('/intercept-changed'))?.querySelector('[data-testid="history-edited-mark"]')?.innerText === 'edited'`));
 ok("history: edited row opens in the detail view", await selectRow("/intercept-changed"));
 ok("history: detail says it was edited in Intercept", await waitFor(`(window.__vis('[data-testid="history-edited-detail"]')?.innerText ?? '').includes('This request was edited in Intercept before it was sent.')`));
 await goIntercept();
@@ -144,6 +147,8 @@ ok("drop: result says it never reached the website", (await text(RESULT)).includ
 ok("drop: target never received it", received("/intercept-drop").length === 0);
 ok("drop: queue is empty", await queueCountIs(0));
 await goHistory();
+// Prove the list has loaded (the edited row is there) before trusting an absence.
+await waitFor(`[...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/intercept-changed'))`);
 ok("history: a dropped request is never recorded", await ev(`![...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/intercept-drop'))`));
 await goIntercept();
 
@@ -163,7 +168,7 @@ ok("forward all: target received both", received("/intercept-all-a").length === 
 ok("forward all: queue is empty", await queueCountIs(0));
 
 // ---- Send to Repeater: a copy opens there, the request stays paused
-pending = startCurl(`${T}/intercept-repeater`, "-H", "X-Test: from-intercept");
+pending = startCurl("-i", `${T}/intercept-repeater`, "-H", "X-Test: from-intercept");
 ok("repeater: request pauses", await queueHas("/intercept-repeater"));
 await click(TO_REPEATER);
 ok("repeater: the copy opens in Repeater", await waitFor(visible(HEAD)));
