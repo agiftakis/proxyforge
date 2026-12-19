@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Icon } from "../../components/Icon";
 import { isInterceptDraftEdited, plural, type Intercept } from "../../hooks/useIntercept";
 import { errorMessage } from "../../lib/errors";
+import { isInModalDialog } from "../../lib/modal";
 import { describeFilters } from "./describe";
 import { InterceptEditor } from "./InterceptEditor";
 import { InterceptOptions } from "./InterceptOptions";
@@ -50,6 +51,9 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+      // A modal dialog owns the keyboard while it is open (this screen's own
+      // confirmations are also covered by the confirming check below).
+      if (isInModalDialog(event)) return;
       const { intercept, selectedId, confirming } = shortcut.current;
       if (confirming !== null || selectedId === null) return;
       event.preventDefault();

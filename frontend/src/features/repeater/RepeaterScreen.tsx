@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
 import { isBodyEdited, parsePort, type Repeater } from "../../hooks/useRepeater";
+import { isInModalDialog } from "../../lib/modal";
 import { RequestEditor } from "./RequestEditor";
 import { ResponseView } from "./ResponseView";
 
@@ -26,6 +27,9 @@ export function RepeaterScreen({ repeater, active, onOpenHistory }: Props) {
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      // A modal dialog (e.g. App's replace confirmation) owns the keyboard
+      // while it is open: Ctrl+Enter must not send behind it.
+      if (isInModalDialog(event)) return;
       const { canSend, sending, start, cancel } = shortcuts.current;
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
