@@ -33,6 +33,19 @@ what actually goes over the network. They complement the Go unit tests
 - **Repeater's helper notes:**
   - The live Content-Length and Transfer-Encoding notes.
   - The confirmation shown before an edited Repeater request is replaced.
+- **Intercept (requests):**
+  - With Intercept off, a request through the proxy passes straight through.
+  - Turning Intercept on pauses the next request: curl waits, the request sits in
+    the queue with a ticking countdown, and History has no row for it yet.
+  - Forward sends it on unchanged, and the target receives it exactly as sent.
+  - Editing the path, a header and the body, then forwarding with Ctrl+Enter,
+    sends the edited request to the target, and History marks the row "edited".
+  - Drop answers the client with ProxyForge's own 502 (`intercept-dropped`): the
+    target never receives the request and History never records it.
+  - Forward all, after its confirmation, releases every paused request.
+  - "Send to Repeater" opens a copy labelled "from Intercept" in Repeater while
+    the original stays paused.
+  - The suite turns Intercept off again and leaves the queue empty.
 
 ## Before you run it
 
@@ -126,5 +139,6 @@ build output, which git already ignores.
 | `lib/helpers.mjs` | Shared test helpers: sending traffic, reading what the server got, UI actions. |
 | `suites/repeater-core.mjs` | History regression and Repeater end to end. |
 | `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
+| `suites/intercept-request.mjs` | Intercept for requests: pausing, forwarding, editing, dropping, Forward all and Send to Repeater. |
 | `suites/proxy-upstream.mjs` | The proxy's upstream certificate switch, its 502 and its warnings. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |
