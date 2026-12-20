@@ -19,6 +19,7 @@ const previewCap = 64 << 10 // 64 KB
 
 // Run states, as the frontend shows them.
 const (
+	runStateIdle    = "idle"
 	runStateRunning = "running"
 	runStatePaused  = "paused"
 	runStateDone    = "done"
@@ -202,7 +203,7 @@ func (s *IntruderService) StopIntruderAttack() IntruderStatus {
 func (s *IntruderService) GetIntruderStatus() IntruderStatus {
 	run := s.currentRun()
 	if run == nil {
-		return IntruderStatus{State: "idle"}
+		return IntruderStatus{State: runStateIdle}
 	}
 	return run.status()
 }
