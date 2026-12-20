@@ -52,6 +52,8 @@ Landing page: https://www.proxyforge.run
 6. **Active scanner** — Nuclei + ZAP rules
 7. **Signed Windows installer** + download website (installer hosted on GitHub Releases)
 
+**Planned enhancement (added 2026-12-20):** hex (byte-exact) editing in Intercept and Repeater, plus a "hold anyway" override for responses over the 1 MiB pause cap — so binary bodies such as images can be paused and edited byte for byte, Burp-style, instead of passing through. Until then, oversized and binary responses are never trapped: they pass through untouched with a notice.
+
 ## License
 
 ProxyForge is free software, licensed under the [MIT License](LICENSE).
