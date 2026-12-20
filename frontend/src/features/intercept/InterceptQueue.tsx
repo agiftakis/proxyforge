@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
 import type { InterceptSummary } from "../../api/intercept";
 import { Method } from "../../components/HttpLabels";
-import { isInterceptDraftEdited, type InterceptDraft } from "../../hooks/useIntercept";
+import { isInterceptDraftEdited, isResponseDraftEdited, type InterceptDraft, type InterceptResponseDraft } from "../../hooks/useIntercept";
 import { formatCountdown } from "./describe";
 
 interface Props {
   items: InterceptSummary[];
   drafts: ReadonlyMap<number, InterceptDraft>;
+  responseDrafts: ReadonlyMap<number, InterceptResponseDraft>;
   selectedId: number | null;
   onSelect: (id: number) => void;
   /** Whether the screen is showing. The countdowns tick only then. */
   active: boolean;
 }
 
-/** The paused requests, oldest first. Every value is rendered as plain text. */
-export function InterceptQueue({ items, drafts, selectedId, onSelect, active }: Props) {
+/** The paused requests and responses, oldest first. Every value is rendered as plain text. */
+export function InterceptQueue({ items, drafts, responseDrafts, selectedId, onSelect, active }: Props) {
   const [now, setNow] = useState(() => Date.now());
   const ticking = active && items.length > 0;
 
@@ -34,7 +35,11 @@ export function InterceptQueue({ items, drafts, selectedId, onSelect, active }: 
       {items.map((item) => {
         const selected = item.id === selectedId;
         const draft = drafts.get(item.id);
-        const edited = draft !== undefined && isInterceptDraftEdited(draft);
+        const responseDraft = responseDrafts.get(item.id);
+        const edited =
+          item.stage === "response"
+            ? responseDraft !== undefined && isResponseDraftEdited(responseDraft)
+            : draft !== undefined && isInterceptDraftEdited(draft);
         return (
           <li key={item.id}>
             <button
@@ -52,6 +57,17 @@ export function InterceptQueue({ items, drafts, selectedId, onSelect, active }: 
                 <span className="min-w-0 flex-1 truncate text-fg" title={item.host}>
                   {item.host}
                 </span>
+                {item.stage === "response" && (
+                  <span
+                    data-testid="intercept-response-tag"
+                    className="shrink-0 rounded-sm bg-accent/15 px-1 font-sans text-2xs font-semibold text-accent"
+                  >
+                    response
+                  </span>
+                )}
+                {item.stage === "response" && (
+                  <span className="shrink-0 font-sans text-xs text-muted">{item.statusCode}</span>
+                )}
                 {edited && (
                   <span className="rounded-sm bg-warn/15 px-1 font-sans text-2xs font-semibold text-warn">edited</span>
                 )}

@@ -3,13 +3,14 @@ import type { RawRequest } from "../../api/repeater";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Icon } from "../../components/Icon";
-import { isInterceptDraftEdited, plural, type Intercept } from "../../hooks/useIntercept";
+import { isInterceptDraftEdited, isResponseDraftEdited, plural, type Intercept } from "../../hooks/useIntercept";
 import { errorMessage } from "../../lib/errors";
 import { isInModalDialog } from "../../lib/modal";
 import { describeFilters } from "./describe";
 import { InterceptEditor } from "./InterceptEditor";
 import { InterceptOptions } from "./InterceptOptions";
 import { InterceptQueue } from "./InterceptQueue";
+import { InterceptResponseEditor } from "./InterceptResponseEditor";
 
 interface Props {
   intercept: Intercept;
@@ -29,6 +30,7 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
     counts,
     loadError,
     drafts,
+    responseDrafts,
     selectedId,
     busyIds,
     detailErrors,
@@ -41,7 +43,11 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
   const [switchError, setSwitchError] = useState<string | null>(null);
 
   const selected = items.find((item) => item.id === selectedId);
-  const anyEdited = [...drafts.values()].some(isInterceptDraftEdited);
+  const anyEdited =
+    [...drafts.values()].some(isInterceptDraftEdited) || [...responseDrafts.values()].some(isResponseDraftEdited);
+  // The bulk dialogs and banners say "paused request" until a response is queued.
+  const anyResponse = items.some((item) => item.stage === "response");
+  const itemNoun = anyResponse ? "paused item" : "paused request";
 
   // Ctrl+Enter forwards the selected request while this screen is showing. Drop has
   // no shortcut on purpose.
@@ -57,7 +63,14 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
       const { intercept, selectedId, confirming } = shortcut.current;
       if (confirming !== null || selectedId === null) return;
       event.preventDefault();
-      if (intercept.drafts.has(selectedId) && !intercept.busyIds.has(selectedId)) intercept.forward(selectedId);
+      if (intercept.busyIds.has(selectedId)) return;
+      // Ctrl+Enter forwards whichever stage is selected.
+      const item = intercept.items.find((i) => i.id === selectedId);
+      if (item?.stage === "response") {
+        if (intercept.responseDrafts.has(selectedId)) intercept.forwardResponse(selectedId);
+      } else if (intercept.drafts.has(selectedId)) {
+        intercept.forward(selectedId);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -197,6 +210,9 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
           <span className="text-faint"> · Since launch: </span>
           forwarded {counts.forwarded}, edited {counts.edited}, dropped {counts.dropped}, timed out {counts.timedOut},
           turned away (queue full) {counts.queueFull}
+          <span className="text-faint"> · Responses since launch: </span>
+          forwarded {counts.responsesForwarded}, edited {counts.responsesEdited}, dropped {counts.responsesDropped},
+          timed out {counts.responsesTimedOut}
         </p>
       )}
 
@@ -212,27 +228,44 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
             <InterceptQueue
               items={items}
               drafts={drafts}
+              responseDrafts={responseDrafts}
               selectedId={selectedId}
               onSelect={intercept.select}
               active={active}
             />
           </div>
-          {selected && (
-            <InterceptEditor
-              // Keyed so that each request's editor starts at the top.
-              key={selected.id}
-              item={selected}
-              draft={drafts.get(selected.id)}
-              loadError={detailErrors.get(selected.id)}
-              busy={busyIds.has(selected.id)}
-              onChange={(changes) => intercept.update(selected.id, changes)}
-              onForward={() => intercept.forward(selected.id)}
-              onDrop={() => intercept.drop(selected.id)}
-              onRevert={() => intercept.revert(selected.id)}
-              onSendToRepeater={() => sendToRepeater(selected.id)}
-              onRetry={() => intercept.retryDetail(selected.id)}
-            />
-          )}
+          {selected &&
+            (selected.stage === "response" ? (
+              <InterceptResponseEditor
+                // Keyed so that each response's editor starts at the top.
+                key={selected.id}
+                item={selected}
+                draft={responseDrafts.get(selected.id)}
+                loadError={detailErrors.get(selected.id)}
+                busy={busyIds.has(selected.id)}
+                onChange={(changes) => intercept.updateResponse(selected.id, changes)}
+                onForward={() => intercept.forwardResponse(selected.id)}
+                onDrop={() => intercept.dropResponse(selected.id)}
+                onRevert={() => intercept.revertResponse(selected.id)}
+                onRetry={() => intercept.retryDetail(selected.id)}
+              />
+            ) : (
+              <InterceptEditor
+                // Keyed so that each request's editor starts at the top.
+                key={selected.id}
+                item={selected}
+                draft={drafts.get(selected.id)}
+                loadError={detailErrors.get(selected.id)}
+                busy={busyIds.has(selected.id)}
+                onChange={(changes) => intercept.update(selected.id, changes)}
+                onForward={() => intercept.forward(selected.id)}
+                onForwardPauseResponse={() => intercept.forwardPauseResponse(selected.id)}
+                onDrop={() => intercept.drop(selected.id)}
+                onRevert={() => intercept.revert(selected.id)}
+                onSendToRepeater={() => sendToRepeater(selected.id)}
+                onRetry={() => intercept.retryDetail(selected.id)}
+              />
+            ))}
         </div>
       ) : enabled && settings ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
@@ -253,7 +286,7 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
       {confirming === "turn-off" && (
         <ConfirmDialog
           title="Turn Intercept off?"
-          message={`${plural(items.length, "paused request")} will be forwarded unchanged.${
+          message={`${plural(items.length, itemNoun)} will be forwarded unchanged.${
             anyEdited ? " Your unsaved edits will be lost." : ""
           }`}
           confirmLabel="Turn off"
@@ -263,7 +296,7 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
       )}
       {confirming === "forward-all" && (
         <ConfirmDialog
-          title={`Forward all ${plural(items.length, "paused request")} unchanged?`}
+          title={`Forward all ${plural(items.length, itemNoun)} unchanged?`}
           message="You haven't seen all of them."
           confirmLabel="Forward all"
           onConfirm={intercept.forwardAll}
@@ -272,8 +305,12 @@ export function InterceptScreen({ intercept, active, onSendToRepeater }: Props) 
       )}
       {confirming === "drop-all" && (
         <ConfirmDialog
-          title={`Drop all ${plural(items.length, "paused request")}?`}
-          message="None of them will reach the website."
+          title={`Drop all ${plural(items.length, itemNoun)}?`}
+          message={
+            anyResponse
+              ? "Requests won't reach the website, and responses won't reach the browser."
+              : "None of them will reach the website."
+          }
           confirmLabel="Drop all"
           onConfirm={intercept.dropAll}
           onClose={() => setConfirming(null)}

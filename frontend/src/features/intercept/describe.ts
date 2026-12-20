@@ -1,5 +1,5 @@
 // Plain-language descriptions for the Intercept screen. No styling here.
-import type { InterceptDetail, InterceptSettings } from "../../api/intercept";
+import type { InterceptDetail, InterceptResponseDetail, InterceptSettings } from "../../api/intercept";
 import { formatSize } from "../../lib/format";
 
 /** The accepted auto-drop values, in the order offered. Matches autoDropDurations in intercept.go. */
@@ -48,6 +48,19 @@ export function readOnlyReason(detail: InterceptDetail): string | null {
   }
   if (detail.bodyReadOnly) {
     return "The body could only partly be decoded, so it can't be edited here. The original body is sent unchanged.";
+  }
+  return null;
+}
+
+/** Why a paused response's body can't be edited, or null if it can. */
+export function responseReadOnlyReason(detail: InterceptResponseDetail): string | null {
+  const { response } = detail;
+  if (response.binary) {
+    const encoding = response.bodyEncoding ? `, ${response.bodyEncoding}-compressed` : "";
+    return `The body is binary (${formatSize(response.storedBodySize)}${encoding}), so it can't be edited here. The original body is sent to the browser unchanged.`;
+  }
+  if (detail.bodyReadOnly) {
+    return "The body could only partly be decoded, so it can't be edited here. The original body is sent to the browser unchanged.";
   }
   return null;
 }

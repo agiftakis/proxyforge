@@ -17,6 +17,7 @@ interface Props {
   busy: boolean;
   onChange: (changes: { head?: string; body?: string }) => void;
   onForward: () => void;
+  onForwardPauseResponse: () => void;
   onDrop: () => void;
   onRevert: () => void;
   onSendToRepeater: () => void;
@@ -37,6 +38,7 @@ export function InterceptEditor({
   busy,
   onChange,
   onForward,
+  onForwardPauseResponse,
   onDrop,
   onRevert,
   onSendToRepeater,
@@ -74,6 +76,9 @@ export function InterceptEditor({
           >
             <Icon name="send" className="size-3.5" />
             Forward
+          </Button>
+          <Button data-testid="intercept-forward-pause-response" disabled={!draft || busy} onClick={onForwardPauseResponse}>
+            Forward, then pause response
           </Button>
           <Button variant="danger" data-testid="intercept-drop" disabled={busy} onClick={onDrop}>
             Drop
