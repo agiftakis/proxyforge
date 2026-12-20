@@ -55,6 +55,10 @@ func main() {
 			// After ProxyService: Wails shuts services down in reverse order, so
 			// Intercept releases its paused requests first.
 			application.NewService(icpt),
+			// Last, so it shuts down first: Intruder stops its attacks before
+			// anything else is torn down. It sends through its own
+			// RepeaterService and inherits the sidebar's certificate setting.
+			application.NewService(newIntruderService(up)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
