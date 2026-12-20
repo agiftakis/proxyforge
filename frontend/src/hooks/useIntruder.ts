@@ -218,6 +218,16 @@ export function useIntruder() {
     };
   }, [draft, live]);
 
+  /** Merges freshly fetched results into the table, by request number. */
+  const mergeResults = useCallback((fresh: IntruderResult[]) => {
+    if (fresh.length === 0) return;
+    setResults((current) => {
+      const byNumber = new Map(current.map((r) => [r.number, r]));
+      for (const r of fresh) byNumber.set(r.number, r);
+      return [...byNumber.values()].sort((a, b) => a.number - b.number);
+    });
+  }, []);
+
   // While a run is live, poll its progress and merge new results by number.
   useEffect(() => {
     if (!live) return;
@@ -230,13 +240,7 @@ export function useIntruder() {
         ]);
         if (stale) return;
         fetched.current += fresh.length;
-        if (fresh.length > 0) {
-          setResults((current) => {
-            const byNumber = new Map(current.map((r) => [r.number, r]));
-            for (const r of fresh) byNumber.set(r.number, r);
-            return [...byNumber.values()].sort((a, b) => a.number - b.number);
-          });
-        }
+        mergeResults(fresh);
         setStatus(nextStatus);
       } catch {
         // A failed poll is retried on the next tick; the run itself is unaffected.
@@ -248,7 +252,32 @@ export function useIntruder() {
       stale = true;
       clearInterval(timer);
     };
-  }, [live]);
+  }, [live, mergeResults]);
+
+  // A run can finish before the polling above ever switches on — a handful of
+  // localhost requests is already done when start() reads the first status —
+  // and stop() likewise lands on a finished status directly. Whenever the
+  // status sits in a non-live state, drain any results not yet fetched, so
+  // the table never sits empty under a "done" status. fetched.current makes
+  // the drain idempotent, and it never sets the status, so it cannot loop.
+  useEffect(() => {
+    if (!status || live) return;
+    let stale = false;
+    (async () => {
+      try {
+        const fresh = await getIntruderResults(fetched.current);
+        if (stale) return;
+        fetched.current += fresh.length;
+        mergeResults(fresh);
+      } catch {
+        // A failed drain leaves fetched.current untouched; the results are
+        // still held by the service and a later status change retries.
+      }
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [status, live, mergeResults]);
 
   const start = useCallback(
     async (confirmed: boolean) => {

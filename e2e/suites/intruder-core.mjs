@@ -77,8 +77,12 @@ ok(
   JSON.stringify(got),
 );
 ok("sniper: results table has 4 rows", (await resultRows()) === 4);
-await click('[data-testid="intruder-result-1"]');
-ok("sniper: row detail shows the response", await waitFor(`(window.__vis(${q(DETAIL)})?.innerText ?? '').includes('200 OK')`), await text(DETAIL));
+// Wait for the row before clicking it: if the results never arrive, the
+// checks above and below fail on their own instead of the click throwing
+// and taking the rest of the suite down with it.
+const rowShown = await waitFor(visible('[data-testid="intruder-result-1"]'));
+if (rowShown) await click('[data-testid="intruder-result-1"]');
+ok("sniper: row detail shows the response", rowShown && (await waitFor(`(window.__vis(${q(DETAIL)})?.innerText ?? '').includes('200 OK')`)), await text(DETAIL));
 
 // Results live in memory only: a control request proves History is loading,
 // and no Intruder request appears there.
