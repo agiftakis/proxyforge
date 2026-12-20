@@ -49,6 +49,27 @@ const (
 	outcomeShutdown           = "shutdown"
 )
 
+// Outcomes of a paused response. response-not-paused is Resolved-only, like
+// queue-full: the response could not be held and went straight to the browser.
+const (
+	outcomeResponseForwarded          = "response-forwarded"
+	outcomeResponseForwardedEdited    = "response-forwarded-edited"
+	outcomeResponseForwardedAll       = "response-forwarded-all"
+	outcomeResponseForwardedTurnedOff = "response-forwarded-turned-off"
+	outcomeResponseDropped            = "response-dropped"
+	outcomeResponseDroppedAll         = "response-dropped-all"
+	outcomeResponseTimedOut           = "response-timed-out"
+	outcomeResponseShutdown           = "response-shutdown"
+	outcomeResponseNotPaused          = "response-not-paused"
+)
+
+// The stages a paused item can be at: a request on its way to the website, or
+// its response on the way back to the browser.
+const (
+	stageRequest  = "request"
+	stageResponse = "response"
+)
+
 // Values of the generatedHeader on the responses Intercept makes itself.
 const (
 	generatedInterceptDropped   = "intercept-dropped"
@@ -92,9 +113,12 @@ type InterceptChanged struct {
 type InterceptResolved struct {
 	ID      int64  `json:"id"` // 0 for a request turned away because the queue was full
 	Outcome string `json:"outcome"`
+	// Detail says more about the outcome, in words for the user. Empty for most
+	// outcomes; response-not-paused sets it (why the response was not held).
+	Detail string `json:"detail"`
 }
 
-// InterceptSummary is one paused request in the queue.
+// InterceptSummary is one paused item in the queue.
 type InterceptSummary struct {
 	ID       int64  `json:"id"`
 	Method   string `json:"method"`
@@ -102,6 +126,13 @@ type InterceptSummary struct {
 	Path     string `json:"path"` // including any query string
 	Arrival  string `json:"arrival"`
 	Deadline string `json:"deadline"` // when it will be dropped automatically
+	// Stage is "request" or "response": which leg of the exchange is paused.
+	Stage string `json:"stage"`
+	// StatusCode is the paused response's status as received. Response stage only.
+	StatusCode int `json:"statusCode"`
+	// RequestID is the request item that was forwarded to produce this response.
+	// Response stage only.
+	RequestID int64 `json:"requestId"`
 }
 
 // InterceptCounts are totals since launch.
@@ -112,6 +143,12 @@ type InterceptCounts struct {
 	Dropped   int64 `json:"dropped"`   // dropped by the user, or when ProxyForge closed
 	TimedOut  int64 `json:"timedOut"`  // dropped when their auto-drop time ran out
 	QueueFull int64 `json:"queueFull"` // turned away because the queue was full
+	// Responses are counted apart from the request totals above, so those
+	// numbers never change meaning.
+	ResponsesForwarded int64 `json:"responsesForwarded"` // sent on to the browser unchanged
+	ResponsesEdited    int64 `json:"responsesEdited"`    // sent on to the browser after editing
+	ResponsesDropped   int64 `json:"responsesDropped"`   // dropped before the browser received them
+	ResponsesTimedOut  int64 `json:"responsesTimedOut"`  // dropped when their auto-drop time ran out
 }
 
 // InterceptDetail is one paused request, rebuilt for display like Repeater's.
@@ -160,6 +197,46 @@ type DropResult struct {
 	Error *SendError `json:"error"` // only ever kind gone
 }
 
+// InterceptResponseDetail is one paused response, rebuilt for display like
+// Intercept's request detail.
+type InterceptResponseDetail struct {
+	ItemID   int64  `json:"itemId"`
+	Arrival  string `json:"arrival"`
+	Deadline string `json:"deadline"`
+	// Method and URL are the request this is the response to. It has already been sent.
+	Method string `json:"method"`
+	URL    string `json:"url"`
+	// Response is the response as received, rebuilt for display.
+	Response RawResponse `json:"response"`
+	// BodyIncomplete means the body shown is only part of the body received. A
+	// response is only paused once its whole body has arrived, so this is
+	// always false; it is here to mirror InterceptDetail.
+	BodyIncomplete bool `json:"bodyIncomplete"`
+	// BodyReadOnly means the body can't be edited; ForwardResponse ignores any body sent back.
+	BodyReadOnly bool `json:"bodyReadOnly"`
+}
+
+// InterceptResponseDetailResult is GetPausedResponse's reply. Exactly one of its
+// fields is set.
+type InterceptResponseDetailResult struct {
+	Error  *SendError             `json:"error"` // kind gone if the response is no longer paused
+	Detail *InterceptResponseDetail `json:"detail"`
+}
+
+// ResponseForwardResult is ForwardResponse's reply.
+type ResponseForwardResult struct {
+	// Error is set if nothing was forwarded: kind gone or invalid.
+	Error *SendError `json:"error"`
+	// Edited means the response was sent to the browser with the user's changes.
+	Edited bool `json:"edited"`
+	// EncodingMismatch means Content-Encoding as sent doesn't describe the body as sent.
+	EncodingMismatch bool `json:"encodingMismatch"`
+	// ContentLengthIgnored means a typed Content-Length was replaced by the real length.
+	ContentLengthIgnored bool `json:"contentLengthIgnored"`
+	// Notes explains anything else about how the response was sent.
+	Notes []string `json:"notes"`
+}
+
 // interceptDecision is what to do with one paused request.
 type interceptDecision struct {
 	outcome string
@@ -178,12 +255,21 @@ func (d interceptDecision) forwards() bool {
 	return false
 }
 
-// pausedItem is one paused request.
+// pausedItem is one paused item: a request, or (stage response) its response.
 type pausedItem struct {
-	id       int64
-	req      *http.Request
-	held     heldBody
-	view     RawRequest
+	id    int64
+	stage string // stageRequest or stageResponse
+	req   *http.Request
+	held  heldBody
+	view  RawRequest
+
+	// Response stage only: the response as received, its held body and its
+	// display view, and the request item that was forwarded to produce it.
+	resp      *http.Response
+	respHeld  heldBody
+	respView  RawResponse
+	requestID int64
+
 	arrival  time.Time
 	deadline time.Time
 	timer    *time.Timer
@@ -460,15 +546,28 @@ func (s *InterceptService) decide(id int64, d interceptDecision) (InterceptResol
 	if item.timer != nil {
 		item.timer.Stop()
 	}
-	switch d.outcome {
-	case outcomeForwarded, outcomeForwardedAll, outcomeForwardedTurnedOff:
-		s.counts.Forwarded++
-	case outcomeForwardedEdited:
-		s.counts.Edited++
-	case outcomeDropped, outcomeDroppedAll, outcomeShutdown:
-		s.counts.Dropped++
-	case outcomeTimedOut:
-		s.counts.TimedOut++
+	if item.stage == stageResponse {
+		switch d.outcome {
+		case outcomeResponseForwarded, outcomeResponseForwardedAll, outcomeResponseForwardedTurnedOff:
+			s.counts.ResponsesForwarded++
+		case outcomeResponseForwardedEdited:
+			s.counts.ResponsesEdited++
+		case outcomeResponseDropped, outcomeResponseDroppedAll, outcomeResponseShutdown:
+			s.counts.ResponsesDropped++
+		case outcomeResponseTimedOut:
+			s.counts.ResponsesTimedOut++
+		}
+	} else {
+		switch d.outcome {
+		case outcomeForwarded, outcomeForwardedAll, outcomeForwardedTurnedOff:
+			s.counts.Forwarded++
+		case outcomeForwardedEdited:
+			s.counts.Edited++
+		case outcomeDropped, outcomeDroppedAll, outcomeShutdown:
+			s.counts.Dropped++
+		case outcomeTimedOut:
+			s.counts.TimedOut++
+		}
 	}
 	item.decision <- d // buffered and sent to once: never blocks
 	return InterceptResolved{ID: id, Outcome: d.outcome}, nil
@@ -515,6 +614,24 @@ func outcomeWords(outcome string) string {
 		return "dropped automatically when its auto-drop time ran out"
 	case outcomeShutdown:
 		return "dropped because ProxyForge was closing"
+	case outcomeResponseForwarded:
+		return "forwarded to the browser unchanged"
+	case outcomeResponseForwardedEdited:
+		return "forwarded to the browser with your edits"
+	case outcomeResponseForwardedAll:
+		return "forwarded to the browser with Forward all"
+	case outcomeResponseForwardedTurnedOff:
+		return "forwarded to the browser when Intercept was turned off"
+	case outcomeResponseDropped:
+		return "dropped before the browser received it"
+	case outcomeResponseDroppedAll:
+		return "dropped with Drop all before the browser received it"
+	case outcomeResponseTimedOut:
+		return "dropped automatically when its auto-drop time ran out"
+	case outcomeResponseShutdown:
+		return "dropped because ProxyForge was closing"
+	case outcomeResponseNotPaused:
+		return "sent to the browser without pausing"
 	}
 	return outcome
 }
@@ -628,6 +745,7 @@ func (s *InterceptService) pause(req *http.Request, held heldBody, view RawReque
 	wait := s.autoDropDuration(s.settings.AutoDropAfter)
 	item := &pausedItem{
 		id:       s.lastID,
+		stage:    stageRequest,
 		req:      req,
 		held:     held,
 		view:     view,
@@ -674,14 +792,20 @@ func dropValue(outcome string) string {
 }
 
 func (item *pausedItem) summary() InterceptSummary {
-	return InterceptSummary{
+	sum := InterceptSummary{
 		ID:       item.id,
 		Method:   item.req.Method,
 		Host:     item.req.URL.Host,
 		Path:     item.req.URL.RequestURI(),
 		Arrival:  item.arrival.Format(interceptTimeFormat),
 		Deadline: item.deadline.Format(interceptTimeFormat),
+		Stage:    item.stage,
 	}
+	if item.stage == stageResponse {
+		sum.StatusCode = item.resp.StatusCode
+		sum.RequestID = item.requestID
+	}
+	return sum
 }
 
 func (item *pausedItem) detail() *InterceptDetail {

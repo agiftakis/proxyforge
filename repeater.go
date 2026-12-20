@@ -92,6 +92,44 @@ type RawRequest struct {
 	Notes []string `json:"notes"`
 }
 
+// RawResponse is a live response rebuilt as editable text, the response sibling
+// of RawRequest: Intercept builds one for a paused response. Its fields mirror
+// RawRequest's, with the same meanings, so the two editors can treat them alike.
+type RawResponse struct {
+	// StatusCode is the status as received.
+	StatusCode int `json:"statusCode"`
+	// Head is the status line and headers, one per line, separated by LF and with
+	// no trailing blank line.
+	Head string `json:"head"`
+	// Body is base64. For a text body it is the decoded text as UTF-8; for a binary
+	// body it is the bytes exactly as received, still compressed if they were.
+	Body string `json:"body"`
+	// BodyEncoding is the Content-Encoding the Body bytes are actually in: empty for
+	// a text body, the original coding for a compressed binary body.
+	BodyEncoding string `json:"bodyEncoding"`
+
+	// ResponseBodySize is the true size of the body as transferred.
+	ResponseBodySize int64 `json:"responseBodySize"`
+	// StoredBodySize is how much of it is held, before any decompression.
+	StoredBodySize int64 `json:"storedBodySize"`
+
+	// Incomplete means the body could only partly be decompressed, so sending it
+	// may not reproduce the original response.
+	Incomplete bool `json:"incomplete"`
+	// Compressed means the original body had a Content-Encoding.
+	Compressed bool `json:"compressed"`
+	// Binary means the body can't be edited as text. Its bytes are sent unchanged.
+	Binary bool `json:"binary"`
+	// ContentEncodingRemoved means the body was decompressed for editing and its
+	// Content-Encoding header taken out of Head, as it will be sent uncompressed.
+	ContentEncodingRemoved bool `json:"contentEncodingRemoved"`
+	// LineBreaks is the text body's line-break style: crlf, lf, mixed or none.
+	// Empty for a binary body.
+	LineBreaks string `json:"lineBreaks"`
+	// Notes explains anything about the rebuilt response worth showing the user.
+	Notes []string `json:"notes"`
+}
+
 // GetRawRequest rebuilds a captured request for editing in Repeater. The stored row
 // is only read, never changed.
 func (s *RepeaterService) GetRawRequest(id int64) (*RawRequest, error) {
