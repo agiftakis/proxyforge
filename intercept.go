@@ -611,15 +611,37 @@ func (s *InterceptService) resolveAll(outcome string) int {
 	return len(resolved)
 }
 
-// decideAll decides every paused item, oldest first. s.mu must be held.
+// decideAll decides every paused item, oldest first. A response-stage item gets
+// the response twin of the outcome, so Forward all, Drop all, turning off and
+// shutdown act on both stages. s.mu must be held.
 func (s *InterceptService) decideAll(outcome string) []InterceptResolved {
 	resolved := []InterceptResolved{}
 	for _, id := range append([]int64(nil), s.order...) {
-		if r, gone := s.decide(id, interceptDecision{outcome: outcome}); gone == nil {
+		o := outcome
+		if item, ok := s.items[id]; ok && item.stage == stageResponse {
+			o = responseOutcomeFor(outcome)
+		}
+		if r, gone := s.decide(id, interceptDecision{outcome: o}); gone == nil {
 			resolved = append(resolved, r)
 		}
 	}
 	return resolved
+}
+
+// responseOutcomeFor maps a bulk or lifecycle request outcome to its
+// response-stage twin.
+func responseOutcomeFor(outcome string) string {
+	switch outcome {
+	case outcomeForwardedAll:
+		return outcomeResponseForwardedAll
+	case outcomeForwardedTurnedOff:
+		return outcomeResponseForwardedTurnedOff
+	case outcomeDroppedAll:
+		return outcomeResponseDroppedAll
+	case outcomeShutdown:
+		return outcomeResponseShutdown
+	}
+	return outcome
 }
 
 // decide is the one place a paused item is decided, so the first decision wins
