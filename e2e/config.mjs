@@ -16,4 +16,4 @@ export const host = "127.0.0.1";
 export const targetUrl = `http://${host}:${ports.target}`;
 
 /** The suites, run in this order. */
-export const suites = ["repeater-core.mjs", "repeater-framing.mjs", "intercept-request.mjs", "intercept-response.mjs", "proxy-upstream.mjs"];
+export const suites = ["repeater-core.mjs", "repeater-framing.mjs", "intercept-request.mjs", "intercept-response.mjs", "intruder-core.mjs", "proxy-upstream.mjs"];

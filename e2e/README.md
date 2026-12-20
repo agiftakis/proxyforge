@@ -61,6 +61,23 @@ what actually goes over the network. They complement the Go unit tests
   - A response over the 1 MiB held-body cap and an event stream pass straight
     through instead of pausing, each with a notice saying why.
   - The suite turns Intercept off again and leaves the queue empty.
+- **Intruder:**
+  - All four attack types (Sniper, Battering Ram, Pitchfork, Cluster Bomb)
+    send against the target server, and what the target received is checked
+    request by request: payload placement, defaults in the positions a Sniper
+    isn't walking, zipping and combinations.
+  - The live count preview matches each type's maths before anything is sent.
+  - A marker in the Host header's value is refused in the count preview, with
+    the reason on show.
+  - An attack over 10,000 requests asks for confirmation carrying the exact
+    count; cancelling the dialog sends nothing.
+  - Stop, with sends hanging at the target, ends the run: no new sends start
+    afterwards.
+  - Results stay in memory: a control request proves History is loading, and
+    no Intruder request ever appears there.
+  - The CRLF rule has no UI scenario — payloads are typed one per line, so a
+    line break can't be part of a typed payload — and is covered by the Go
+    engine tests instead.
 
 ## Before you run it
 
@@ -156,5 +173,6 @@ build output, which git already ignores.
 | `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
 | `suites/intercept-request.mjs` | Intercept for requests: pausing, forwarding, editing, dropping, Forward all and Send to Repeater. |
 | `suites/intercept-response.mjs` | Intercept for responses: pausing a response on its way back, forwarding, editing, dropping, and the too-large and event-stream pass-throughs. |
+| `suites/intruder-core.mjs` | Intruder: the four attack types with placement checked at the target, the live count, the Host marker rule, the over-10,000 confirmation, Stop, and results staying out of History. |
 | `suites/proxy-upstream.mjs` | The proxy's upstream certificate switch, its 502 and its warnings. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |
