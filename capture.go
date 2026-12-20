@@ -28,6 +28,9 @@ const maxStoredBody = 1 << 20 // 1 MB
 // carries interceptEditedKey; goproxy's ctx.Req, the browser's original, never does.
 func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http.Request, forward http.RoundTripper) goproxy.RoundTripper {
 	edited, _ := req.Context().Value(interceptEditedKey{}).(bool)
+	// Set by the response tripper (inside forward) if this exchange's response
+	// goes to the browser edited; read when the row is saved, at body close.
+	mark, _ := req.Context().Value(interceptResponseMarkKey{}).(*interceptResponseMark)
 	e := &exchange{
 		timestamp: time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		method:    req.Method,
@@ -53,6 +56,7 @@ func captureRoundTripper(store *trafficStore, onSaved func(*exchange), req *http
 			}
 			e.reqBody, e.respBody = sent.body, resp.body
 			e.reqBodySize = sent.size
+			e.responseEdited = mark != nil && mark.edited.Load()
 			if respSizeKnown {
 				e.respBodySize = &resp.size
 			}

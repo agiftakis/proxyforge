@@ -59,8 +59,15 @@ func newProxy(ca *tls.Certificate, store *trafficStore, up *upstream, onSaved fu
 		return mitm, host
 	})
 
+	// Response pausing wraps the forwarder, so a marked response is held inside
+	// capture (which records the response the browser actually got), never in
+	// an OnResponse hook. Without a store it still applies, through forward.
+	var relay http.RoundTripper = up
+	if icpt != nil {
+		relay = newResponsePauseTripper(icpt, up)
+	}
 	forward := goproxy.RoundTripperFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Response, error) {
-		return up.RoundTrip(req)
+		return relay.RoundTrip(req)
 	})
 
 	// On MITM, each decrypted request's ProxyCtx copies UserData from the CONNECT's
@@ -77,7 +84,7 @@ func newProxy(ca *tls.Certificate, store *trafficStore, up *upstream, onSaved fu
 	proxy.OnRequest().DoFunc(func(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 		fmt.Printf("[PROXY] %s %s\n", req.Method, req.URL)
 		if store != nil {
-			ctx.RoundTripper = captureRoundTripper(store, onSaved, req, up)
+			ctx.RoundTripper = captureRoundTripper(store, onSaved, req, relay)
 		} else {
 			ctx.RoundTripper = forward
 		}

@@ -238,12 +238,16 @@ type ResponseForwardResult struct {
 	Notes []string `json:"notes"`
 }
 
-// interceptDecision is what to do with one paused request.
+// interceptDecision is what to do with one paused item.
 type interceptDecision struct {
 	outcome string
 	// request, if set, is sent instead of the original (an edited request, built
 	// by buildEdited). Nil sends the original request with its body restored.
+	// Request stage only.
 	request *http.Request
+	// response, if set, is sent to the browser instead of the held response (an
+	// edited response, built by buildResponseEdited). Response stage only.
+	response *http.Response
 	// pauseResponse asks handle to mark the forwarded request so that its
 	// response is paused on the way back (see interceptResponseMark).
 	pauseResponse bool
@@ -398,10 +402,21 @@ func (s *InterceptService) GetPaused(id int64) *InterceptDetailResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, ok := s.items[id]
-	if !ok {
+	if !ok || item.stage == stageResponse {
 		return &InterceptDetailResult{Error: s.goneLocked(id)}
 	}
 	return &InterceptDetailResult{Detail: item.detail()}
+}
+
+// GetPausedResponse returns one paused response for display.
+func (s *InterceptService) GetPausedResponse(id int64) *InterceptResponseDetailResult {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[id]
+	if !ok || item.stage != stageResponse {
+		return &InterceptResponseDetailResult{Error: s.goneLocked(id)}
+	}
+	return &InterceptResponseDetailResult{Detail: item.responseDetail()}
 }
 
 // Forward sends a paused request on. head and bodyB64 are the request as the
@@ -465,7 +480,30 @@ func (s *InterceptService) forward(id int64, head string, bodyB64 string, pauseR
 // Drop answers a paused request with a response saying it was dropped. The
 // request never reaches the website.
 func (s *InterceptService) Drop(id int64) *DropResult {
+	s.mu.Lock()
+	item, ok := s.items[id]
+	if ok && item.stage == stageResponse {
+		gone := s.goneLocked(id)
+		s.mu.Unlock()
+		return &DropResult{Error: gone}
+	}
+	s.mu.Unlock()
 	return &DropResult{Error: s.resolve(id, interceptDecision{outcome: outcomeDropped})}
+}
+
+// DropResponse answers a paused response with a generated 502 saying it was
+// dropped. The browser never receives the website's response, but the exchange
+// is recorded in History (see interceptResponseDropResponse).
+func (s *InterceptService) DropResponse(id int64) *DropResult {
+	s.mu.Lock()
+	item, ok := s.items[id]
+	if !ok || item.stage != stageResponse {
+		gone := s.goneLocked(id)
+		s.mu.Unlock()
+		return &DropResult{Error: gone}
+	}
+	s.mu.Unlock()
+	return &DropResult{Error: s.resolve(id, interceptDecision{outcome: outcomeResponseDropped})}
 }
 
 // ForwardAll forwards every paused request unchanged and returns how many.
@@ -799,6 +837,72 @@ func (s *InterceptService) queueFullLocked() (InterceptChanged, func(InterceptCh
 	return s.changedLocked("resolved", []InterceptResolved{{ID: 0, Outcome: outcomeQueueFull}})
 }
 
+// What pauseResponse can do with a held response.
+const (
+	pauseResponsePaused = iota
+	// pauseResponseFull: the queue is full, so the response is delivered unpaused.
+	pauseResponseFull
+	// pauseResponseShutdown: the service has shut down, so the response is dropped.
+	pauseResponseShutdown
+)
+
+// pauseResponse adds a held response to the queue as a new item, linked to the
+// request item that produced it. Its auto-drop time starts now, from the
+// AutoDropAfter setting in force now — pause()'s rule, for responses. It
+// reports what the tripper should do instead when the response can't be held.
+func (s *InterceptService) pauseResponse(mark *interceptResponseMark, req *http.Request, resp *http.Response, held heldBody) (*pausedItem, int) {
+	view := interceptResponseView(resp, held)
+	s.mu.Lock()
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+		return nil, pauseResponseShutdown
+	case len(s.items) >= s.capacity():
+		ev, notify := s.changedLocked("resolved", []InterceptResolved{{
+			ID: mark.itemID, Outcome: outcomeResponseNotPaused, Detail: "the Intercept queue was full",
+		}})
+		s.mu.Unlock()
+		emit(notify, ev)
+		return nil, pauseResponseFull
+	}
+	s.lastID++
+	now := s.clock().UTC()
+	wait := s.autoDropDuration(s.settings.AutoDropAfter)
+	item := &pausedItem{
+		id:        s.lastID,
+		stage:     stageResponse,
+		req:       req,
+		resp:      resp,
+		respHeld:  held,
+		respView:  view,
+		requestID: mark.itemID,
+		arrival:   now,
+		deadline:  now.Add(wait),
+		decision:  make(chan interceptDecision, 1),
+	}
+	s.items[item.id] = item
+	s.order = append(s.order, item.id)
+	id := item.id
+	item.timer = time.AfterFunc(wait, func() {
+		s.resolve(id, interceptDecision{outcome: outcomeResponseTimedOut})
+	})
+	ev, notify := s.changedLocked("paused", nil)
+	s.mu.Unlock()
+	emit(notify, ev)
+	return item, pauseResponsePaused
+}
+
+// responseNotPaused reports that a response the user asked to pause went to the
+// browser without pausing, and why. The Resolved ID is the request item's.
+func (s *InterceptService) responseNotPaused(requestID int64, detail string) {
+	s.mu.Lock()
+	ev, notify := s.changedLocked("resolved", []InterceptResolved{{
+		ID: requestID, Outcome: outcomeResponseNotPaused, Detail: detail,
+	}})
+	s.mu.Unlock()
+	emit(notify, ev)
+}
+
 // dropValue is the generatedHeader value for a dropping outcome.
 func dropValue(outcome string) string {
 	switch outcome {
@@ -847,6 +951,27 @@ func (item *pausedItem) detail() *InterceptDetail {
 // part of it is shown (cut short, or damaged compressed data).
 func (item *pausedItem) bodyReadOnly() bool {
 	return item.view.Binary || item.view.Incomplete
+}
+
+func (item *pausedItem) responseDetail() *InterceptResponseDetail {
+	view := item.respView
+	view.Notes = append([]string(nil), item.respView.Notes...)
+	return &InterceptResponseDetail{
+		ItemID:         item.id,
+		Arrival:        item.arrival.Format(interceptTimeFormat),
+		Deadline:       item.deadline.Format(interceptTimeFormat),
+		Method:         item.req.Method,
+		URL:            item.req.URL.String(),
+		Response:       view,
+		BodyIncomplete: !item.respHeld.complete,
+		BodyReadOnly:   item.respBodyReadOnly(),
+	}
+}
+
+// respBodyReadOnly reports whether a paused response's body can't be edited: it
+// is binary, or could only partly be decoded.
+func (item *pausedItem) respBodyReadOnly() bool {
+	return item.respView.Binary || item.respView.Incomplete
 }
 
 // unchanged reports whether a submitted head and body are what was shown,
