@@ -158,7 +158,9 @@ func (s *IntruderService) StartIntruderAttack(in IntruderAttackInput) *IntruderS
 		return fail(errKindInvalid, "%s", err.Error())
 	}
 	if plan.total > confirmThreshold && !in.Confirmed {
-		return fail(errKindConfirm, "This attack will send %d requests, which is over the %d confirmation limit. Confirm it to start.", plan.total, confirmThreshold)
+		res := fail(errKindConfirm, "This attack will send %d requests, which is over the %d confirmation limit. Confirm it to start.", plan.total, confirmThreshold)
+		res.Total = plan.total // the confirmation dialog needs the exact count to ask about
+		return res
 	}
 
 	s.mu.Lock()

@@ -543,6 +543,9 @@ func TestConfirmationGate(t *testing.T) {
 	if start.Error == nil || start.Error.Kind != errKindConfirm {
 		t.Fatalf("start without confirmation = %+v", start)
 	}
+	if start.Total != confirmThreshold+1 {
+		t.Fatalf("confirm refusal total = %d, want %d (the dialog keys off it)", start.Total, confirmThreshold+1)
+	}
 	if st := svc.GetIntruderStatus(); st.State != runStateIdle {
 		t.Fatalf("a run started anyway: %+v", st)
 	}

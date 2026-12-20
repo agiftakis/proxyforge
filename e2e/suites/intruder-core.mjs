@@ -96,6 +96,7 @@ ok(
 
 // ---- Battering Ram: the same payload in every position, one request per payload.
 await newAttack(`GET /intruder-br/§v§ HTTP/1.1\nHost: ${HOSTPORT}\nX-V: §v§`);
+await setSelect(TYPE, "battering-ram");
 await setValue(setValues(0), "a\nb\nc");
 ok("battering ram: count preview is the payload count", await totalIs("3 requests"), await text(TOTAL));
 ok("battering ram: run finishes", await runToDone(), await text(STATUS));
@@ -162,10 +163,14 @@ await setValue(rangeInput(0, "to"), "10000");
 await setValue(rangeInput(0, "step"), "1");
 ok("big: count preview shows the exact total", await totalIs("10,001 requests"), await text(TOTAL));
 await click(START);
-ok("big: confirmation dialog appears", await waitFor(`!!document.querySelector('dialog[open]')`));
-const dialogText = await ev(`document.querySelector('dialog[open]').innerText`);
-ok("big: dialog carries the exact count", dialogText.includes("10,001 requests"), JSON.stringify(dialogText));
-await ev(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.innerText === 'Cancel').click()`);
+// Wait for the dialog before reading or dismissing it: if it never
+// appears, the checks fail on their own instead of the read throwing
+// and taking the rest of the suite down with it.
+const dialogShown = await waitFor(`!!document.querySelector('dialog[open]')`);
+ok("big: confirmation dialog appears", dialogShown);
+const dialogText = dialogShown ? await ev(`document.querySelector('dialog[open]').innerText`) : "";
+ok("big: dialog carries the exact count", dialogShown && dialogText.includes("10,001 requests"), JSON.stringify(dialogText));
+if (dialogShown) await ev(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.innerText === 'Cancel').click()`);
 await sleep(500);
 ok("big: cancelling sent nothing", received("/intruder-big").length === 0);
 ok("big: no results appeared", (await resultRows()) === 0);
