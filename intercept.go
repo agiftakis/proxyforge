@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -219,7 +220,7 @@ type InterceptResponseDetail struct {
 // InterceptResponseDetailResult is GetPausedResponse's reply. Exactly one of its
 // fields is set.
 type InterceptResponseDetailResult struct {
-	Error  *SendError             `json:"error"` // kind gone if the response is no longer paused
+	Error  *SendError               `json:"error"` // kind gone if the response is no longer paused
 	Detail *InterceptResponseDetail `json:"detail"`
 }
 
@@ -243,7 +244,9 @@ type interceptDecision struct {
 	// request, if set, is sent instead of the original (an edited request, built
 	// by buildEdited). Nil sends the original request with its body restored.
 	request *http.Request
-	// Part 3d adds a field here asking to pause the response once forwarded.
+	// pauseResponse asks handle to mark the forwarded request so that its
+	// response is paused on the way back (see interceptResponseMark).
+	pauseResponse bool
 }
 
 // forwards reports whether the decision sends the request on.
@@ -411,10 +414,21 @@ func (s *InterceptService) GetPaused(id int64) *InterceptDetailResult {
 // An edit that can't be sent is refused with kind invalid, and the request stays
 // paused with the same deadline: nothing is sent.
 func (s *InterceptService) Forward(id int64, head string, bodyB64 string) *ForwardResult {
+	return s.forward(id, head, bodyB64, false)
+}
+
+// ForwardPauseResponse is Forward, and also asks for the request's response to
+// be paused on its way back to the browser. The reply and the refusal rules are
+// Forward's; the response pause itself is reported separately, when it happens.
+func (s *InterceptService) ForwardPauseResponse(id int64, head string, bodyB64 string) *ForwardResult {
+	return s.forward(id, head, bodyB64, true)
+}
+
+func (s *InterceptService) forward(id int64, head string, bodyB64 string, pauseResponse bool) *ForwardResult {
 	fail := func(err *SendError) *ForwardResult { return &ForwardResult{Error: err, Notes: []string{}} }
 	s.mu.Lock()
 	item, ok := s.items[id]
-	if !ok {
+	if !ok || item.stage == stageResponse {
 		gone := s.goneLocked(id)
 		s.mu.Unlock()
 		return fail(gone)
@@ -428,7 +442,7 @@ func (s *InterceptService) Forward(id int64, head string, bodyB64 string) *Forwa
 		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
 	}
 	if unchanged {
-		if gone := s.resolve(id, interceptDecision{outcome: outcomeForwarded}); gone != nil {
+		if gone := s.resolve(id, interceptDecision{outcome: outcomeForwarded, pauseResponse: pauseResponse}); gone != nil {
 			return fail(gone)
 		}
 		return &ForwardResult{Notes: []string{}}
@@ -440,7 +454,7 @@ func (s *InterceptService) Forward(id int64, head string, bodyB64 string) *Forwa
 	if err != nil {
 		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
 	}
-	if gone := s.resolve(id, interceptDecision{outcome: outcomeForwardedEdited, request: req}); gone != nil {
+	if gone := s.resolve(id, interceptDecision{outcome: outcomeForwardedEdited, request: req, pauseResponse: pauseResponse}); gone != nil {
 		// Something else decided first. req is dropped without reading from it:
 		// its body may be the original stream, which the winner may still send.
 		return fail(gone)
@@ -716,10 +730,17 @@ func (s *InterceptService) handle(req *http.Request, _ *goproxy.ProxyCtx) (*http
 	if !d.forwards() {
 		return req, interceptDropResponse(req, dropValue(d.outcome))
 	}
-	if d.request != nil {
-		return d.request, nil
+	out := d.request
+	if out == nil {
+		out = restoreBody(req, held)
 	}
-	return restoreBody(req, held), nil
+	if d.pauseResponse {
+		// Mark the request actually sent — never ctx.Req — so the response
+		// tripper pauses this exchange's response on its way back.
+		mark := &interceptResponseMark{itemID: item.id}
+		out = out.WithContext(context.WithValue(out.Context(), interceptResponseMarkKey{}, mark))
+	}
+	return out, nil
 }
 
 // pause adds a request to the queue, unless the service has shut down (a

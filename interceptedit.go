@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // interceptEditedKey marks, in its context, a request rebuilt from the user's
@@ -17,6 +18,21 @@ import (
 // (the rebuilt one) to set History's request_edited flag. A context value is used
 // rather than goproxy's UserData, which is copied to every request of a tunnel.
 type interceptEditedKey struct{}
+
+// interceptResponseMarkKey carries an interceptResponseMark in a forwarded
+// request's context, for the same reason interceptEditedKey is a context value.
+type interceptResponseMarkKey struct{}
+
+// interceptResponseMark links a forwarded request to the response pause its
+// user asked for. handle creates it; responsePauseTripper reads it from the
+// request it is given, and captureRoundTripper reads it to set History's
+// response_edited flag once the response has been released.
+type interceptResponseMark struct {
+	itemID int64 // the request item that was forwarded
+	// edited is set by the response tripper if the response goes on edited. It
+	// is atomic because capture's save can run while the tripper is returning.
+	edited atomic.Bool
+}
 
 // Messages for edits Intercept can't send.
 const (
