@@ -113,6 +113,15 @@ const Row = memo(function Row({ row, selected, onSelect }: RowProps) {
             edited
           </span>
         )}
+        {row.responseEdited && (
+          <span
+            data-testid="history-response-edited-mark"
+            className="mr-1 rounded-sm bg-special/15 px-1 font-sans text-2xs font-semibold text-special"
+            title="This response was edited in Intercept before the browser received it"
+          >
+            response edited
+          </span>
+        )}
         <Flags truncated={row.truncated} aborted={row.aborted} />
       </td>
     </tr>

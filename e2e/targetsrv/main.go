@@ -69,6 +69,11 @@ func (r *recorder) handle(conn net.Conn) {
 		io.Copy(io.Discard, conn)
 	case strings.HasPrefix(p, "/short"): // promises 100 bytes, sends 10 and closes
 		io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 100\r\n\r\nonly ten b")
+	case strings.HasPrefix(p, "/big"): // a response over Intercept's 1 MiB held-body cap (1.5 MiB)
+		body := strings.Repeat("0123456789abcdef", 96*1024)
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
+	case strings.HasPrefix(p, "/stream"): // an event stream: two events, then the connection closes
+		io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: first event\n\ndata: second event\n\n")
 	case strings.HasPrefix(p, "/hostile"):
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(hostile), hostile)
 	default:

@@ -46,6 +46,21 @@ what actually goes over the network. They complement the Go unit tests
   - "Send to Repeater" opens a copy labelled "from Intercept" in Repeater while
     the original stays paused.
   - The suite turns Intercept off again and leaves the queue empty.
+- **Intercept (responses):**
+  - Forwarding a request the ordinary way never pauses its response.
+  - "Forward, then pause response" holds the response on its way back: curl
+    waits, the response sits in the queue with a "response" tag, its status code
+    and a ticking countdown, and History has no row for the exchange yet.
+  - Forward sends the response on to the browser exactly as the target sent it.
+  - Editing the status line, a header and the body, then forwarding with
+    Ctrl+Enter, delivers the edits to the browser, and History's detail view
+    shows the edited response.
+  - Drop answers the browser with ProxyForge's own 502
+    (`intercept-response-dropped`): the request did reach the target, and
+    History *does* record the exchange — the opposite of a dropped request.
+  - A response over the 1 MiB held-body cap and an event stream pass straight
+    through instead of pausing, each with a notice saying why.
+  - The suite turns Intercept off again and leaves the queue empty.
 
 ## Before you run it
 
@@ -140,5 +155,6 @@ build output, which git already ignores.
 | `suites/repeater-core.mjs` | History regression and Repeater end to end. |
 | `suites/repeater-framing.mjs` | Content-Length / Transfer-Encoding notes and the replace confirmation. |
 | `suites/intercept-request.mjs` | Intercept for requests: pausing, forwarding, editing, dropping, Forward all and Send to Repeater. |
+| `suites/intercept-response.mjs` | Intercept for responses: pausing a response on its way back, forwarding, editing, dropping, and the too-large and event-stream pass-throughs. |
 | `suites/proxy-upstream.mjs` | The proxy's upstream certificate switch, its 502 and its warnings. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |

@@ -80,6 +80,11 @@ export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
       >
         {response ? (
           <>
+            {summary.responseEdited && (
+              <p data-testid="history-response-edited-detail" className="mb-2 font-sans text-sm text-special">
+                This response was edited in Intercept before the browser received it.
+              </p>
+            )}
             <p>
               <span className="text-muted">Status</span> <StatusCode code={summary.statusCode} />
             </p>
