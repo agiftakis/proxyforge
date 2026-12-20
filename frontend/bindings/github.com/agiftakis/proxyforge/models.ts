@@ -168,6 +168,27 @@ export interface InterceptCounts {
      * turned away because the queue was full
      */
     "queueFull": number;
+
+    /**
+     * Responses are counted apart from the request totals above, so those
+     * numbers never change meaning.
+     */
+    "responsesForwarded": number;
+
+    /**
+     * sent on to the browser after editing
+     */
+    "responsesEdited": number;
+
+    /**
+     * dropped before the browser received them
+     */
+    "responsesDropped": number;
+
+    /**
+     * dropped when their auto-drop time ran out
+     */
+    "responsesTimedOut": number;
 }
 
 /**
@@ -214,6 +235,57 @@ export interface InterceptResolved {
      */
     "id": number;
     "outcome": string;
+
+    /**
+     * Detail says more about the outcome, in words for the user. Empty for most
+     * outcomes; response-not-paused sets it (why the response was not held).
+     */
+    "detail": string;
+}
+
+/**
+ * InterceptResponseDetail is one paused response, rebuilt for display like
+ * Intercept's request detail.
+ */
+export interface InterceptResponseDetail {
+    "itemId": number;
+    "arrival": string;
+    "deadline": string;
+
+    /**
+     * Method and URL are the request this is the response to. It has already been sent.
+     */
+    "method": string;
+    "url": string;
+
+    /**
+     * Response is the response as received, rebuilt for display.
+     */
+    "response": RawResponse;
+
+    /**
+     * BodyIncomplete means the body shown is only part of the body received. A
+     * response is only paused once its whole body has arrived, so this is
+     * always false; it is here to mirror InterceptDetail.
+     */
+    "bodyIncomplete": boolean;
+
+    /**
+     * BodyReadOnly means the body can't be edited; ForwardResponse ignores any body sent back.
+     */
+    "bodyReadOnly": boolean;
+}
+
+/**
+ * InterceptResponseDetailResult is GetPausedResponse's reply. Exactly one of its
+ * fields is set.
+ */
+export interface InterceptResponseDetailResult {
+    /**
+     * kind gone if the response is no longer paused
+     */
+    "error": SendError | null;
+    "detail": InterceptResponseDetail | null;
 }
 
 /**
@@ -240,7 +312,7 @@ export interface InterceptSettings {
 }
 
 /**
- * InterceptSummary is one paused request in the queue.
+ * InterceptSummary is one paused item in the queue.
  */
 export interface InterceptSummary {
     "id": number;
@@ -257,6 +329,22 @@ export interface InterceptSummary {
      * when it will be dropped automatically
      */
     "deadline": string;
+
+    /**
+     * Stage is "request" or "response": which leg of the exchange is paused.
+     */
+    "stage": string;
+
+    /**
+     * StatusCode is the paused response's status as received. Response stage only.
+     */
+    "statusCode": number;
+
+    /**
+     * RequestID is the request item that was forwarded to produce this response.
+     * Response stage only.
+     */
+    "requestId": number;
 }
 
 /**
@@ -348,6 +436,79 @@ export interface RawRequest {
 }
 
 /**
+ * RawResponse is a live response rebuilt as editable text, the response sibling
+ * of RawRequest: Intercept builds one for a paused response. Its fields mirror
+ * RawRequest's, with the same meanings, so the two editors can treat them alike.
+ */
+export interface RawResponse {
+    /**
+     * StatusCode is the status as received.
+     */
+    "statusCode": number;
+
+    /**
+     * Head is the status line and headers, one per line, separated by LF and with
+     * no trailing blank line.
+     */
+    "head": string;
+
+    /**
+     * Body is base64. For a text body it is the decoded text as UTF-8; for a binary
+     * body it is the bytes exactly as received, still compressed if they were.
+     */
+    "body": string;
+
+    /**
+     * BodyEncoding is the Content-Encoding the Body bytes are actually in: empty for
+     * a text body, the original coding for a compressed binary body.
+     */
+    "bodyEncoding": string;
+
+    /**
+     * ResponseBodySize is the true size of the body as transferred.
+     */
+    "responseBodySize": number;
+
+    /**
+     * StoredBodySize is how much of it is held, before any decompression.
+     */
+    "storedBodySize": number;
+
+    /**
+     * Incomplete means the body could only partly be decompressed, so sending it
+     * may not reproduce the original response.
+     */
+    "incomplete": boolean;
+
+    /**
+     * Compressed means the original body had a Content-Encoding.
+     */
+    "compressed": boolean;
+
+    /**
+     * Binary means the body can't be edited as text. Its bytes are sent unchanged.
+     */
+    "binary": boolean;
+
+    /**
+     * ContentEncodingRemoved means the body was decompressed for editing and its
+     * Content-Encoding header taken out of Head, as it will be sent uncompressed.
+     */
+    "contentEncodingRemoved": boolean;
+
+    /**
+     * LineBreaks is the text body's line-break style: crlf, lf, mixed or none.
+     * Empty for a binary body.
+     */
+    "lineBreaks": string;
+
+    /**
+     * Notes explains anything about the rebuilt response worth showing the user.
+     */
+    "notes": string[] | null;
+}
+
+/**
  * RepeaterResponse is the response to a send, prepared for display. It is kept in
  * memory only, never saved.
  */
@@ -374,6 +535,36 @@ export interface RepeaterResponse {
      * TimeMs runs from starting to connect until the response was read.
      */
     "timeMs": number;
+}
+
+/**
+ * ResponseForwardResult is ForwardResponse's reply.
+ */
+export interface ResponseForwardResult {
+    /**
+     * Error is set if nothing was forwarded: kind gone or invalid.
+     */
+    "error": SendError | null;
+
+    /**
+     * Edited means the response was sent to the browser with the user's changes.
+     */
+    "edited": boolean;
+
+    /**
+     * EncodingMismatch means Content-Encoding as sent doesn't describe the body as sent.
+     */
+    "encodingMismatch": boolean;
+
+    /**
+     * ContentLengthIgnored means a typed Content-Length was replaced by the real length.
+     */
+    "contentLengthIgnored": boolean;
+
+    /**
+     * Notes explains anything else about how the response was sent.
+     */
+    "notes": string[] | null;
 }
 
 /**

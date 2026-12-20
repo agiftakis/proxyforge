@@ -6,7 +6,9 @@ import type {
   ForwardResult,
   InterceptChanged,
   InterceptDetailResult,
+  InterceptResponseDetailResult,
   InterceptSettings,
+  ResponseForwardResult,
 } from "../../bindings/github.com/agiftakis/proxyforge";
 import { InterceptChanged as InterceptChangedEvent } from "../../bindings/events";
 
@@ -18,8 +20,12 @@ export type {
   InterceptDetail,
   InterceptDetailResult,
   InterceptResolved,
+  InterceptResponseDetail,
+  InterceptResponseDetailResult,
   InterceptSettings,
   InterceptSummary,
+  RawResponse,
+  ResponseForwardResult,
 } from "../../bindings/github.com/agiftakis/proxyforge";
 
 /** The queue, settings and counts as they are now (Reason "snapshot"). */
@@ -48,6 +54,41 @@ export async function forwardPaused(id: number, head: string, bodyB64: string): 
 export async function dropPaused(id: number): Promise<DropResult> {
   const result = await InterceptService.Drop(id);
   if (!result) throw new Error(`Dropping request #${id} returned no result`);
+  return result;
+}
+
+/**
+ * Sends a paused request on like forwardPaused, and also asks for its response
+ * to be paused on the way back to the browser.
+ */
+export async function forwardPauseResponse(id: number, head: string, bodyB64: string): Promise<ForwardResult> {
+  const result = await InterceptService.ForwardPauseResponse(id, head, bodyB64);
+  if (!result) throw new Error(`Forwarding request #${id} returned no result`);
+  return result;
+}
+
+/** One paused response in full. A response no longer paused comes back as an error of kind gone. */
+export async function getPausedResponse(id: number): Promise<InterceptResponseDetailResult> {
+  const result = await InterceptService.GetPausedResponse(id);
+  if (!result) throw new Error(`Response #${id} returned no result`);
+  return result;
+}
+
+/**
+ * Sends a paused response on to the browser with the head and body (base64) as
+ * submitted. An edit that can't be sent comes back as an error of kind invalid,
+ * and the response stays paused.
+ */
+export async function forwardResponse(id: number, head: string, bodyB64: string): Promise<ResponseForwardResult> {
+  const result = await InterceptService.ForwardResponse(id, head, bodyB64);
+  if (!result) throw new Error(`Forwarding response #${id} returned no result`);
+  return result;
+}
+
+/** Drops a paused response: the browser gets a ProxyForge message instead of it. */
+export async function dropResponse(id: number): Promise<DropResult> {
+  const result = await InterceptService.DropResponse(id);
+  if (!result) throw new Error(`Dropping response #${id} returned no result`);
   return result;
 }
 

@@ -32,6 +32,15 @@ export function DropAll(): $CancellablePromise<number> {
 }
 
 /**
+ * DropResponse answers a paused response with a generated 502 saying it was
+ * dropped. The browser never receives the website's response, but the exchange
+ * is recorded in History (see interceptResponseDropResponse).
+ */
+export function DropResponse(id: number): $CancellablePromise<$models.DropResult | null> {
+    return $Call.ByID(985408817, id);
+}
+
+/**
  * Forward sends a paused request on. head and bodyB64 are the request as the
  * user submitted it. If they are what GetPaused showed (line-break style and
  * trailing blank lines aside), the original request goes out untouched.
@@ -54,6 +63,27 @@ export function ForwardAll(): $CancellablePromise<number> {
 }
 
 /**
+ * ForwardPauseResponse is Forward, and also asks for the request's response to
+ * be paused on its way back to the browser. The reply and the refusal rules are
+ * Forward's; the response pause itself is reported separately, when it happens.
+ */
+export function ForwardPauseResponse(id: number, head: string, bodyB64: string): $CancellablePromise<$models.ForwardResult | null> {
+    return $Call.ByID(3805950289, id, head, bodyB64);
+}
+
+/**
+ * ForwardResponse sends a paused response on to the browser. head and bodyB64
+ * are the response as the user submitted it, with Forward's rules: unchanged
+ * (line-break style and trailing blank lines aside) sends the original response
+ * as received; anything else is rebuilt from them (see buildResponseEdited)
+ * and sent with outcome response-forwarded-edited. An edit that can't be sent
+ * is refused with kind invalid, and the response stays paused.
+ */
+export function ForwardResponse(id: number, head: string, bodyB64: string): $CancellablePromise<$models.ResponseForwardResult | null> {
+    return $Call.ByID(775290179, id, head, bodyB64);
+}
+
+/**
  * GetInterceptSettings returns the current settings.
  */
 export function GetInterceptSettings(): $CancellablePromise<$models.InterceptSettings> {
@@ -65,6 +95,13 @@ export function GetInterceptSettings(): $CancellablePromise<$models.InterceptSet
  */
 export function GetPaused(id: number): $CancellablePromise<$models.InterceptDetailResult | null> {
     return $Call.ByID(1895822127, id);
+}
+
+/**
+ * GetPausedResponse returns one paused response for display.
+ */
+export function GetPausedResponse(id: number): $CancellablePromise<$models.InterceptResponseDetailResult | null> {
+    return $Call.ByID(1134424284, id);
 }
 
 /**
