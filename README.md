@@ -2,13 +2,13 @@
 
 **Intercept. Replay. Fuzz. Scan.**
 
-ProxyForge is a free, local-first HTTP intercepting proxy for penetration testers, now in development. Capture HTTP/HTTPS traffic, read it in a live history table, inspect request and response detail, pause and edit live traffic in Intercept, and resend requests in Repeater — with Intruder and scanning on the roadmap.
+ProxyForge is a free, local-first HTTP intercepting proxy for penetration testers, now in development. Capture HTTP/HTTPS traffic, read it in a live history table, inspect request and response detail, pause and edit live traffic in Intercept, resend requests in Repeater, and fuzz request parameters in Intruder — with scanning on the roadmap.
 
 By [PeachTree Apps](https://github.com/agiftakis). Free and open source under the MIT license.
 
 Landing page: https://www.proxyforge.run
 
-> **Status: in development (v0.3.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, and Intercept (requests and responses) are built and verified end to end; Intruder and the scanner are still to come.
+> **Status: in development (v0.4.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, Intercept (requests and responses), and Intruder are built and verified end to end; the scanner is still to come.
 
 ## Working now (in development builds)
 
@@ -18,10 +18,10 @@ Landing page: https://www.proxyforge.run
 - **Repeater** — resend a captured request with edits, with byte-exact body handling, TLS verification toggle, and cancellation
 - **Proxy upstream** — chain through an upstream proxy, with a per-launch switch to ignore upstream certificate errors (off by default; failures return a clear ProxyForge 502)
 - **Intercept** — pause live requests, edit them, then forward or drop them (forward all / drop all, auto-drop countdown, send to Repeater); per request, forward and pause its response instead, then edit, forward, or drop the response — a dropped response is recorded in History as a ProxyForge 502
+- **Intruder** — automated fuzzing of request parameters: §...§ payload positions in the request line, headers and body (never the Host header value), Sniper, Battering Ram, Pitchfork and Cluster Bomb attacks, list and number-range payload sets with URL/form encoding, an exact live request count with an extra confirmation above 10,000, concurrency/rate/delay controls, pause and stop (stop cancels sends in flight), and results kept in memory only — never written to the traffic database — with CSV export
 
 ## Planned
 
-- **Intruder** — automated fuzzing of request parameters
 - **Scanner** — passive and active scanning powered by the [Nuclei](https://github.com/projectdiscovery/nuclei) engine plus ported [ZAP](https://www.zaproxy.org/) scan rules
 - **Signed Windows installer** — free, hosted on GitHub Releases
 
@@ -47,7 +47,7 @@ Landing page: https://www.proxyforge.run
 1. **Proxy engine** — intercepting proxy, HTTPS interception, SQLite storage, live traffic table, request/response detail view *(done)*
 2. **Repeater** — plus proxy upstream chaining *(done)*
 3. **Intercept** — pause, edit, forward and drop live requests and responses *(done)*
-4. **Intruder**
+4. **Intruder** — §...§ payload positions, four attack types, payload sets, live counts, memory-only results *(done)*
 5. **Passive scanner**
 6. **Active scanner** — Nuclei + ZAP rules
 7. **Signed Windows installer** + download website (installer hosted on GitHub Releases)
