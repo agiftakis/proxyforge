@@ -348,6 +348,186 @@ export interface InterceptSummary {
 }
 
 /**
+ * IntruderAttackInput is one attack as the frontend describes it: the base
+ * request with §...§ payload positions, the payload sets, and the run's
+ * limits. Head and Body mirror SendInput's split, for the same reason: the
+ * body travels as base64 so an unedited text body goes out byte for byte.
+ */
+export interface IntruderAttackInput {
+    /**
+     * Sniper, Battering Ram, Pitchfork or Cluster Bomb.
+     */
+    "attackType": string;
+
+    /**
+     * Head is the request line and headers, with §...§ around each payload position.
+     */
+    "head": string;
+
+    /**
+     * Body is base64, with §...§ around each payload position in a text body.
+     */
+    "body": string;
+    "binary": boolean;
+    "bodyEncoding": string;
+    "lineBreaks": string;
+
+    /**
+     * Where to connect. The Host header doesn't change this.
+     */
+    "scheme": string;
+    "host": string;
+    "port": number;
+
+    /**
+     * Sets holds the payload sets: one shared set for Sniper and Battering
+     * Ram, one set per position for Pitchfork and Cluster Bomb.
+     */
+    "sets": PayloadSetInput[] | null;
+
+    /**
+     * Concurrency is the number of requests in flight at once: 1 to 50, default 10.
+     */
+    "concurrency": number;
+
+    /**
+     * RatePerSecond caps the whole attack's send rate; 0 is no cap.
+     */
+    "ratePerSecond": number;
+
+    /**
+     * DelayMs is how long each worker waits after a send; 0 is no delay.
+     */
+    "delayMs": number;
+
+    /**
+     * Confirmed must be true to start an attack of more than 10,000 requests:
+     * the confirmation dialog's word, checked again here.
+     */
+    "confirmed": boolean;
+}
+
+/**
+ * IntruderCountResult is the exact number of requests an attack would send.
+ */
+export interface IntruderCountResult {
+    "total": number;
+    "error": SendError | null;
+}
+
+/**
+ * IntruderExportResult reports where a run's results were saved.
+ */
+export interface IntruderExportResult {
+    "path": string;
+    "count": number;
+    "error": SendError | null;
+}
+
+/**
+ * IntruderResult is one finished request in the results table.
+ */
+export interface IntruderResult {
+    /**
+     * Number is the request's place in the attack: 1-based, in the order the
+     * attack generates requests — not the order they finished in.
+     */
+    "number": number;
+
+    /**
+     * Payloads are the values this request carried, one per position.
+     */
+    "payloads": string[] | null;
+    "statusCode": number | null;
+    "length": number;
+    "timeMs": number;
+    "error": SendError | null;
+}
+
+/**
+ * IntruderResultDetail is one result in full: what clicking its row shows.
+ */
+export interface IntruderResultDetail {
+    "number": number;
+    "payloads": string[] | null;
+    "status": string;
+    "headers": HTTPHeader[] | null;
+    "body": string;
+    "bodyBinary": boolean;
+    "bodyTruncated": boolean;
+    "length": number;
+    "error": SendError | null;
+}
+
+/**
+ * IntruderStartResult is StartIntruderAttack's answer: the run's ID and exact
+ * total, or the reason it refused to start.
+ */
+export interface IntruderStartResult {
+    "runId": string;
+    "total": number;
+    "error": SendError | null;
+}
+
+/**
+ * IntruderStatus is the run's progress, polled by the screen.
+ */
+export interface IntruderStatus {
+    "state": string;
+    "runId": string;
+    "attackType": string;
+    "target": string;
+    "total": number;
+    "completed": number;
+    "errored": number;
+    "startedAt": string;
+    "finishedAt": string;
+}
+
+/**
+ * PayloadFileResult is LoadPayloadFile's answer: the file's lines as payload
+ * values, or the reason the file couldn't be used.
+ */
+export interface PayloadFileResult {
+    "name": string;
+    "values": string[] | null;
+    "error": SendError | null;
+}
+
+/**
+ * PayloadSetInput is one payload set as the frontend describes it, before
+ * its values are generated and encoded.
+ */
+export interface PayloadSetInput {
+    /**
+     * Kind: "list" for typed values, "range" for a number range.
+     */
+    "kind": string;
+
+    /**
+     * Values are a list set's payloads, as typed.
+     */
+    "values": string[] | null;
+
+    /**
+     * A range set generates From to To inclusive, by Step (which may be negative).
+     */
+    "from": number;
+    "to": number;
+    "step": number;
+
+    /**
+     * Pad zero-pads a range value to this many digits (the sign is extra); 0 is no padding.
+     */
+    "pad": number;
+
+    /**
+     * Encoding: "none", "url" or "form".
+     */
+    "encoding": string;
+}
+
+/**
  * RawRequest is a captured request rebuilt as editable text.
  */
 export interface RawRequest {

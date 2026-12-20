@@ -4,8 +4,10 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import { Sidebar, type Section } from './components/Sidebar'
 import { HistoryScreen } from './features/history/HistoryScreen'
 import { InterceptScreen } from './features/intercept/InterceptScreen'
+import { IntruderScreen } from './features/intruder/IntruderScreen'
 import { RepeaterScreen } from './features/repeater/RepeaterScreen'
 import { useIntercept } from './hooks/useIntercept'
+import { useIntruder } from './hooks/useIntruder'
 import { isDraftEdited, useRepeater } from './hooks/useRepeater'
 import { useUpstreamCerts } from './hooks/useUpstreamCerts'
 
@@ -16,6 +18,8 @@ function App() {
   const { draft, open } = repeater;
   // Held here too, so paused requests and their drafts survive switching screens.
   const intercept = useIntercept();
+  // And Intruder's draft, run and results survive switching screens as well.
+  const intruder = useIntruder();
   // A request waiting for the user to confirm it may replace an edited one.
   const [pending, setPending] = useState<RawRequest | null>(null);
   // The proxy's certificate setting, shown in the sidebar and in Proxy History.
@@ -38,6 +42,14 @@ function App() {
     offerToRepeater(await getRawRequest(id));
   }, [offerToRepeater]);
 
+  // Opens a request as an Intruder base request. Unlike Repeater there is no
+  // replace confirmation: an attack draft holds no response worth protecting,
+  // and a live run is never replaced (the backend refuses to start over one).
+  const sendToIntruder = useCallback(async (id: number) => {
+    intruder.open(await getRawRequest(id));
+    setSection('intruder');
+  }, [intruder.open]);
+
   // Every screen stays mounted, so history keeps updating and keeps its selection.
   // Intercept comes last in the DOM, after the screens the e2e suites query by order.
   return (
@@ -50,13 +62,16 @@ function App() {
       />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className={section === 'history' ? 'contents' : 'hidden'}>
-          <HistoryScreen onSendToRepeater={sendToRepeater} ignoringCertErrors={upstreamCerts.ignoring} />
+          <HistoryScreen onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} ignoringCertErrors={upstreamCerts.ignoring} />
         </div>
         <div className={section === 'repeater' ? 'contents' : 'hidden'}>
           <RepeaterScreen repeater={repeater} active={section === 'repeater'} onOpenHistory={() => setSection('history')} />
         </div>
         <div className={section === 'intercept' ? 'contents' : 'hidden'}>
           <InterceptScreen intercept={intercept} active={section === 'intercept'} onSendToRepeater={offerToRepeater} />
+        </div>
+        <div className={section === 'intruder' ? 'contents' : 'hidden'}>
+          <IntruderScreen intruder={intruder} onOpenHistory={() => setSection('history')} />
         </div>
       </main>
 

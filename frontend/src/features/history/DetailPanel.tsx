@@ -12,12 +12,15 @@ interface Props {
   onClose: () => void;
   /** Opens a copy of the request in Repeater. Rejects with the reason if it can't be. */
   onSendToRepeater: (id: number) => Promise<void>;
+  /** Opens a copy of the request in Intruder. Rejects with the reason if it can't be. */
+  onSendToIntruder: (id: number) => Promise<void>;
 }
 
 /** The full request and response, side by side. */
-export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
+export function DetailPanel({ id, onClose, onSendToRepeater, onSendToIntruder }: Props) {
   const { detail, error } = useTrafficDetail(id);
   const [repeaterError, setRepeaterError] = useState<{ id: number; message: string } | null>(null);
+  const [intruderError, setIntruderError] = useState<{ id: number; message: string } | null>(null);
   const [opening, setOpening] = useState(false);
 
   if (error) return <p className="p-4 text-danger">{error}</p>;
@@ -35,6 +38,17 @@ export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
       setOpening(false);
     }
   };
+  const sendToIntruder = async () => {
+    setOpening(true);
+    setIntruderError(null);
+    try {
+      await onSendToIntruder(summary.id);
+    } catch (e) {
+      setIntruderError({ id: summary.id, message: errorMessage(e) });
+    } finally {
+      setOpening(false);
+    }
+  };
 
   return (
     // Keyed so that both panes start at the top for each request.
@@ -48,12 +62,21 @@ export function DetailPanel({ id, onClose, onSendToRepeater }: Props) {
               <Icon name="repeater" className="size-3.5" />
               Send to Repeater
             </Button>
+            <Button variant="ghost" className="h-6 px-1.5" disabled={opening} onClick={sendToIntruder}>
+              <Icon name="intruder" className="size-3.5" />
+              Send to Intruder
+            </Button>
           </>
         }
       >
         {repeaterError?.id === summary.id && (
           <p role="alert" className="mb-2 font-sans text-sm text-danger">
             Can't send to Repeater: {repeaterError.message}
+          </p>
+        )}
+        {intruderError?.id === summary.id && (
+          <p role="alert" className="mb-2 font-sans text-sm text-danger">
+            Can't send to Intruder: {intruderError.message}
           </p>
         )}
         {summary.requestEdited && (

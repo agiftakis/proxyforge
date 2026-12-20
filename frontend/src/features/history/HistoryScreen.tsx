@@ -9,11 +9,12 @@ import { TrafficTable } from "./TrafficTable";
 
 interface Props {
   onSendToRepeater: (id: number) => Promise<void>;
+  onSendToIntruder: (id: number) => Promise<void>;
   /** Whether the proxy is ignoring invalid website certificates. */
   ignoringCertErrors: boolean;
 }
 
-export function HistoryScreen({ onSendToRepeater, ignoringCertErrors }: Props) {
+export function HistoryScreen({ onSendToRepeater, onSendToIntruder, ignoringCertErrors }: Props) {
   const { rows, loading, error, clear } = useTraffic();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -77,7 +78,7 @@ export function HistoryScreen({ onSendToRepeater, ignoringCertErrors }: Props) {
               className="h-1 shrink-0 cursor-row-resize bg-line transition-colors hover:bg-accent/60 active:bg-accent"
             />
             <div className="min-h-0 shrink-0" style={{ height: `${detailHeight}%` }}>
-              <DetailPanel id={selectedId} onClose={closeDetail} onSendToRepeater={onSendToRepeater} />
+              <DetailPanel id={selectedId} onClose={closeDetail} onSendToRepeater={onSendToRepeater} onSendToIntruder={onSendToIntruder} />
             </div>
           </>
         )}
