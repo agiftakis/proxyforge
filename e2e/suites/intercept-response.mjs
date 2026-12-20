@@ -194,7 +194,11 @@ ok("big: request pauses", await queueHas("/big"));
 await click(FORWARD_PAUSE);
 await pending.done;
 ok("big: the whole response reached the browser", pending.output().length === 1572864 && pending.output().startsWith("0123456789abcdef"), `length ${pending.output().length}`);
-ok("big: notice says it went without pausing", await noticeHas("The response to GET /big went to the browser without pausing: it was too large to hold."));
+ok(
+  "big: notice says it went without pausing",
+  await noticeHas("The response to GET /big went to the browser without pausing: it was too large to hold."),
+  JSON.stringify(await ev(`[...document.querySelectorAll(${q(NOTICE)})].map((e) => e.innerText)`)),
+);
 ok("big: nothing is paused", await queueCountIs(0));
 
 // ---- An event stream: it passes straight through too, with its own notice
@@ -203,7 +207,11 @@ ok("stream: request pauses", await queueHas("/stream"));
 await click(FORWARD_PAUSE);
 await pending.done;
 ok("stream: the events reached the browser", pending.output().includes("data: first event") && pending.output().includes("data: second event"), JSON.stringify(pending.output()));
-ok("stream: notice says it went without pausing", await noticeHas("The response to GET /stream went to the browser without pausing: it is an open-ended event stream."));
+ok(
+  "stream: notice says it went without pausing",
+  await noticeHas("The response to GET /stream went to the browser without pausing: it is an open-ended event stream."),
+  JSON.stringify(await ev(`[...document.querySelectorAll(${q(NOTICE)})].map((e) => e.innerText)`)),
+);
 ok("stream: nothing is paused", await queueCountIs(0));
 
 // ---- Turn Intercept off again and leave the app clean

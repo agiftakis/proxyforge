@@ -449,19 +449,23 @@ export function useIntercept() {
     ownIds.current.add(id);
     setBusy(id, true);
     setResult(null);
+    // Remember the exchange BEFORE the call: a response that cannot be paused
+    // can come back and be resolved before the awaited reply lands, and its
+    // notice still has to name the exchange after the request has left the
+    // queue. The error paths below delete the entry again (nothing was sent).
+    pendingResponseLabels.current.set(id, what);
     try {
       const reply = await forwardPauseResponseApi(id, draft.head, submittedBody(draft));
       if (reply.error?.kind === "invalid") {
         // Nothing was sent: the request stays paused and the draft stays.
         ownIds.current.delete(id);
+        pendingResponseLabels.current.delete(id);
         const current = draftsRef.current.get(id);
         if (current) setDrafts(new Map(draftsRef.current).set(id, { ...current, error: reply.error.message }));
       } else if (reply.error) {
+        pendingResponseLabels.current.delete(id);
         setResult({ tone: "warn", text: reply.error.message, details: [] });
       } else {
-        // Remember the exchange, so a response that cannot be paused can still
-        // be named in its notice after this request has left the queue.
-        pendingResponseLabels.current.set(id, what);
         setResult({
           tone: "ok",
           text: `Forwarded ${what} ${reply.edited ? "with your edits" : "unchanged"}. Its response will pause here when it arrives.`,
@@ -470,6 +474,7 @@ export function useIntercept() {
       }
     } catch (e) {
       ownIds.current.delete(id);
+      pendingResponseLabels.current.delete(id);
       setResult({ tone: "danger", text: `Could not forward request #${id}: ${errorMessage(e)}`, details: [] });
     } finally {
       setBusy(id, false);
