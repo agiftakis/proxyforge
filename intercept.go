@@ -491,6 +491,50 @@ func (s *InterceptService) Drop(id int64) *DropResult {
 	return &DropResult{Error: s.resolve(id, interceptDecision{outcome: outcomeDropped})}
 }
 
+// ForwardResponse sends a paused response on to the browser. head and bodyB64
+// are the response as the user submitted it, with Forward's rules: unchanged
+// (line-break style and trailing blank lines aside) sends the original response
+// as received; anything else is rebuilt from them (see buildResponseEdited)
+// and sent with outcome response-forwarded-edited. An edit that can't be sent
+// is refused with kind invalid, and the response stays paused.
+func (s *InterceptService) ForwardResponse(id int64, head string, bodyB64 string) *ResponseForwardResult {
+	fail := func(err *SendError) *ResponseForwardResult {
+		return &ResponseForwardResult{Error: err, Notes: []string{}}
+	}
+	s.mu.Lock()
+	item, ok := s.items[id]
+	if !ok || item.stage != stageResponse {
+		gone := s.goneLocked(id)
+		s.mu.Unlock()
+		return fail(gone)
+	}
+	s.mu.Unlock()
+
+	// The item's response and view never change once paused, so they are
+	// compared, and an edited response built, without the lock.
+	unchanged, err := item.unchangedResponse(head, bodyB64)
+	if err != nil {
+		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
+	}
+	if unchanged {
+		if gone := s.resolve(id, interceptDecision{outcome: outcomeResponseForwarded}); gone != nil {
+			return fail(gone)
+		}
+		return &ResponseForwardResult{Notes: []string{}}
+	}
+
+	// Built and checked before deciding, so an edit that can't be sent never
+	// consumes the item.
+	resp, result, err := item.buildResponseEdited(head, bodyB64)
+	if err != nil {
+		return fail(&SendError{Kind: errKindInvalid, Message: err.Error()})
+	}
+	if gone := s.resolve(id, interceptDecision{outcome: outcomeResponseForwardedEdited, response: resp}); gone != nil {
+		return fail(gone)
+	}
+	return result
+}
+
 // DropResponse answers a paused response with a generated 502 saying it was
 // dropped. The browser never receives the website's response, but the exchange
 // is recorded in History (see interceptResponseDropResponse).
