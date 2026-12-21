@@ -35,6 +35,11 @@ const rowText = (rule, host, origin) => ev(`(${rowExpr(rule, host, origin)}?.inn
 const countIs = (rule, host, origin, n) =>
   waitFor(`(() => { const m = (${rowExpr(rule, host, origin)}?.innerText ?? '').match(/×(\\d+)/); return m && Number(m[1]) === ${n}; })()`, 30000);
 const findingRows = () => ev(`document.querySelectorAll('[data-testid="scanner-finding"]').length`);
+// Every rendered finding row's full text, for failure messages: when a
+// finding check fails, this shows exactly what the list did render, so
+// the failure locates itself instead of needing a screenshot.
+const dumpFindings = () =>
+  ev(`[...document.querySelectorAll('[data-testid="scanner-finding"]')].map((r) => r.textContent.replace(/\\s+/g, " ").trim()).join(" || ") || "(no finding rows rendered)"`);
 const estimateIs = (fragment) =>
   waitFor(`(document.querySelector('[data-testid="active-estimate"]')?.innerText ?? '').includes(${q(fragment)})`, 30000);
 const runStatusIs = (fragment, ms = 60000) =>
@@ -210,13 +215,18 @@ ok("preset: the target's bad page is in History", await (async () => {
 })());
 await ev(`document.querySelector('[data-testid="history-active-scan"]').click()`);
 await goScanner();
-// The preset span renders the plan's resolved target, so the plan must
-// settle first (its estimate line, or its error line if the plan failed).
-// Wait for that, then read the span — by textContent, which does not
-// depend on layout. If this still fails, the check reports what the
-// screen actually showed, so the failure locates itself.
+// The preset span names the exchange at once, and gains the resolved
+// host ("captured exchange #N · host") once the plan lands — the plan
+// must settle first (its estimate line, or its error line if the plan
+// failed). Wait for that, then read the span — by textContent, which
+// does not depend on layout. The host wait gets the run-length window:
+// this is the first plan the app ever counts, over the full installed
+// template set, and on a cold Windows disk that count is slow (later
+// plans, over the swapped-in test set, are instant and cached). If this
+// still fails, the check reports what the screen actually showed, so
+// the failure locates itself.
 await waitFor(`!!document.querySelector('[data-testid="active-estimate"]') || !!document.querySelector('[data-testid="active-plan-error"]')`, 30000);
-const presetShown = await waitFor(`(document.querySelector('[data-testid="active-target-preset"]')?.textContent ?? '').includes(${q(HOST)})`, 30000);
+const presetShown = await waitFor(`(document.querySelector('[data-testid="active-target-preset"]')?.textContent ?? '').includes(${q(HOST)})`, 120000);
 ok("preset: the scan target comes from the captured exchange", presetShown,
   presetShown ? "" : `span=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-target-preset"]')?.textContent ?? '')`))} estimate=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-estimate"]')?.textContent ?? '')`))} planError=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-plan-error"]')?.textContent ?? '')`))}`);
 await ev(`document.querySelector('[data-testid="active-clear-preset"]').click()`);
@@ -245,10 +255,18 @@ ok("scan 1: the run finishes", await runStatusIs("Finished", 120000));
 // must wait for the row, not sample it once — an instant sample races
 // the poll and can miss findings the database already holds (scan 2's
 // waiting dedupe check proved they land).
+// The severity word is matched on textContent, never innerText: the
+// severity chip renders its label ("High") under a CSS uppercase
+// transform, so innerText reads "HIGH" and a mixed-case search can
+// never match — the rows were landing all along (the run's database
+// held them, origin and severity exact). Scan 2's dedupe check was
+// immune only because it matches the ×N count, and digits have no case.
+const scan1Admin = await waitFor(`(() => { const r = ${rowExpr("test-exposed-admin-panel", HOST, "active")}; return !!r && r.textContent.includes("High"); })()`, 30000);
 ok("scan 1: the admin panel finding lands as active, at Nuclei's high severity",
-  await waitFor(`(() => { const r = ${rowExpr("test-exposed-admin-panel", HOST, "active")}; return !!r && r.innerText.includes("High"); })()`, 30000));
+  scan1Admin, scan1Admin ? "" : `findings rendered: ${await dumpFindings()}`);
+const scan1Misconfig = await waitFor(`(() => { const r = ${rowExpr("test-misconfig-page", HOST, "active")}; return !!r && r.textContent.includes("Medium"); })()`, 30000);
 ok("scan 1: the misconfiguration finding lands as active, at medium severity",
-  await waitFor(`(() => { const r = ${rowExpr("test-misconfig-page", HOST, "active")}; return !!r && r.innerText.includes("Medium"); })()`, 30000));
+  scan1Misconfig, scan1Misconfig ? "" : `findings rendered: ${await dumpFindings()}`);
 ok("scan 1: no default-login finding without the opt-in", (await rowsFor("test-default-login", HOST, "active")) === 0);
 ok("scan 1: the target received exactly one admin-panel request", received("/admin-panel").length === 1,
   String(received("/admin-panel").length));
@@ -278,17 +296,21 @@ ok("scan 2: the target received the second admin-panel request", received("/admi
 await setChecked('[data-testid="active-include-logins"]', true);
 ok("plan: opting in counts the login template's two requests", await estimateIs("4 requests across 3 templates"));
 await ev(`document.querySelector('[data-testid="active-start"]').click()`);
-ok("scan 3: the default-login finding lands as active, at critical severity", await (async () => {
+const scan3Login = await (async () => {
   // This must be scan 3's own run, not scan 2's stale status: its
   // command line carries the credential opt-in (-itags with the
   // credential tags), and its finished status reports this run's
-  // estimate — 4 requests, where scan 2's said 2.
+  // estimate — 4 requests, where scan 2's said 2. The severity word is
+  // matched on textContent for the reason given at scan 1 (the chip's
+  // CSS uppercase makes innerText read "CRITICAL").
   const cmdOk = await waitFor(`(document.querySelector('[data-testid="active-command"]')?.textContent ?? '').includes("-itags")`, 30000);
   if (!cmdOk) return false;
   const finished = await waitFor(`(document.querySelector('[data-testid="active-run-status"]')?.textContent ?? '').includes("estimated 4 requests")`, 120000);
   if (!finished) return false;
-  return waitFor(`(() => { const r = ${rowExpr("test-default-login", HOST, "active")}; return !!r && r.innerText.includes("Critical"); })()`, 30000);
-})());
+  return waitFor(`(() => { const r = ${rowExpr("test-default-login", HOST, "active")}; return !!r && r.textContent.includes("Critical"); })()`, 30000);
+})();
+ok("scan 3: the default-login finding lands as active, at critical severity",
+  scan3Login, scan3Login ? "" : `findings rendered: ${await dumpFindings()}`);
 ok("scan 3: the target received both credential attempts", received("/default-login").length === 2,
   String(received("/default-login").length));
 

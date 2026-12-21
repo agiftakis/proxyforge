@@ -183,7 +183,9 @@ function ActiveScanSection({ active }: { active: ActiveScan }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted">Target</span>
               <span className="font-mono text-sm text-accent select-text" data-testid="active-target-preset">
-                {active.plan?.target ?? `captured exchange #${active.preset.exchangeId}`}
+                {active.plan
+                  ? `captured exchange #${active.preset.exchangeId} · ${active.plan.host}`
+                  : `captured exchange #${active.preset.exchangeId}`}
               </span>
               <span className="text-xs text-faint">from Proxy History, with its session headers</span>
               <Button variant="ghost" data-testid="active-clear-preset" onClick={active.clearPreset}>
