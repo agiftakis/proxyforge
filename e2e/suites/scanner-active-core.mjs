@@ -118,9 +118,29 @@ http:
           - 200
 `;
 
-function swapTemplates(templates) {
+// Removes a directory tree the way Windows allows: files in a freshly
+// extracted tree can be held for a moment — by the app reading them for a
+// plan, or by antivirus scanning them — so one pass at rimraf can fail
+// with EBUSY. Retry with backoff for up to a minute before giving up: a
+// transient lock must never kill the suite mid-run.
+async function removeTree(dir) {
+  const deadline = Date.now() + 60000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      return;
+    } catch (e) {
+      lastError = e;
+      await sleep(1000);
+    }
+  }
+  throw lastError;
+}
+
+async function swapTemplates(templates) {
   const httpDir = path.join(TEMPLATES, "http");
-  fs.rmSync(httpDir, { recursive: true, force: true });
+  await removeTree(httpDir);
   fs.mkdirSync(httpDir, { recursive: true });
   for (const [name, body] of Object.entries(templates)) {
     fs.writeFileSync(path.join(httpDir, name), body);
@@ -169,12 +189,24 @@ ok("provision: the engine info names the pinned release and the frozen template 
   (await text('[data-testid="active-engine-info"]')).includes("v3.11.1"));
 
 // ---- The History preset (D3): "Active scan" on a captured exchange.
+// The row is matched by exact cells, not a substring: History is newest
+// first, and the target's TLS page (/scanner-bad-tls, the other port) was
+// captured after the plain page, so a substring find would pick that row —
+// its path merely contains "/scanner-bad" — and preset the wrong host.
+const badRow = `[...document.querySelectorAll('tbody tr')].find((r) => { const cells = [...r.querySelectorAll('td')].map((td) => td.textContent.trim()); return cells.includes('/scanner-bad') && cells.includes(${q(HOST)}); })`;
 ok("preset: the target's bad page is in History", await (async () => {
   await goHistory();
-  const found = await waitFor(`[...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/scanner-bad'))`);
+  const found = await waitFor(`!!(${badRow})`);
   if (!found) return false;
-  await ev(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('/scanner-bad')).click()`);
-  return waitFor(visible('[data-testid="history-active-scan"]'));
+  await ev(`(${badRow}).click()`);
+  // The detail panel keeps the previously shown exchange on screen until
+  // the new one loads, and its "Active scan" button acts on the exchange
+  // on display — so wait until the display is this row's exchange (its
+  // full URL in the Request pane) before the button is trusted.
+  return waitFor(
+    `[...document.querySelectorAll('section[aria-label="Request"]')].some((s) => s.offsetParent !== null && s.innerText.includes(${q(`${T}/scanner-bad`)})) && [...document.querySelectorAll('[data-testid="history-active-scan"]')].some((b) => b.offsetParent !== null)`,
+    30000,
+  );
 })());
 await ev(`document.querySelector('[data-testid="history-active-scan"]').click()`);
 await goScanner();
@@ -185,7 +217,7 @@ ok("preset: clearing returns to a typed target", await waitFor(visible('[data-te
 
 // ---- Scan 1: no credential templates.
 for (let i = 0; i < 120 && !fs.existsSync(path.join(TEMPLATES, "proxyforge-manifest.json")); i++) await sleep(500);
-swapTemplates({ "test-admin.yaml": ADMIN_TEMPLATE, "test-misconfig.yaml": MISCONFIG_TEMPLATE, "test-login.yaml": LOGIN_TEMPLATE });
+await swapTemplates({ "test-admin.yaml": ADMIN_TEMPLATE, "test-misconfig.yaml": MISCONFIG_TEMPLATE, "test-login.yaml": LOGIN_TEMPLATE });
 await setValue('[data-testid="active-target"]', T);
 ok("plan: two templates and two requests without the credential opt-in", await estimateIs("2 requests across 2 templates"));
 const historyRowsBefore = await (async () => {
@@ -240,7 +272,7 @@ ok("scan 3: the target received both credential attempts", received("/default-lo
   String(received("/default-login").length));
 
 // ---- Stop: kill a run while its request is on the wire.
-swapTemplates({ "test-slow.yaml": SLOW_TEMPLATE });
+await swapTemplates({ "test-slow.yaml": SLOW_TEMPLATE });
 await setChecked('[data-testid="active-include-logins"]', false);
 await estimateIs("1 requests across 1 templates");
 const rowsBeforeStop = await findingRows();
@@ -279,7 +311,7 @@ ${payloads}
         status:
           - 200
 `;
-swapTemplates({ "test-gate.yaml": GATE_TEMPLATE });
+await swapTemplates({ "test-gate.yaml": GATE_TEMPLATE });
 ok("gate: the plan counts the oversized attack", await estimateIs("10,001 requests"));
 await ev(`document.querySelector('[data-testid="active-start"]').click()`);
 ok("gate: starting asks for confirmation", await waitFor(`!!document.querySelector('dialog[open]')`));

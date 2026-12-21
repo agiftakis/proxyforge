@@ -24,6 +24,7 @@ const maxBuffer = 64 << 20;
 
 let tempDir = null;
 const children = []; // { name, child }
+const stoppedPids = []; // every pid stopChildren has been asked to stop
 
 /**
  * Stops the run when the runner itself fails: stops the processes it started,
@@ -196,12 +197,37 @@ function start(name, exe, args, env) {
 /** Stops only the processes this run started, with their child processes. */
 function stopChildren() {
   for (const { child } of children.splice(0)) {
+    if (child.pid !== undefined) stoppedPids.push(child.pid);
     if (child.exited || child.pid === undefined) continue;
     try {
       execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
     } catch {
       // It may have exited in the meantime.
     }
+  }
+}
+
+/** Reports whether a process this run started is still alive. */
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Waits until every stopped process has actually exited. taskkill returns
+ * once the kill is delivered, but a dying process — the WebView's children
+ * especially — can hold files in the temp folder open for a moment longer;
+ * deleting before it lets go is how a cleanup EBUSY happens.
+ */
+async function waitForStopped(ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (stoppedPids.every((pid) => !processAlive(pid))) return;
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 
@@ -378,10 +404,12 @@ try {
     console.error(`\nE2E FAILED. Logs and screenshots are kept in: ${tempDir}`);
     process.exitCode = 1;
   } else {
-    // The WebView's processes can hold files open for a moment after stopping.
-    fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-    tempDir = null;
-    console.log("\nE2E PASSED. Temp folder removed.");
+    // Wait for the stopped processes to let go of the temp folder, then
+    // remove it through the same retrying path fail() uses — a cleanup
+    // hiccup after the results are printed must never read as a crash.
+    await waitForStopped();
+    removeTempDir();
+    console.log("\nE2E PASSED.");
   }
 } catch (e) {
   console.error(`\nE2E STOPPED: the runner crashed: ${e?.stack ?? e}`);
@@ -389,6 +417,9 @@ try {
   printLogTails();
 } finally {
   stopChildren();
-  if (!keepTempDir) removeTempDir();
+  if (!keepTempDir) {
+    await waitForStopped(5000);
+    removeTempDir();
+  }
 }
 if (process.exitCode) process.exit(process.exitCode);

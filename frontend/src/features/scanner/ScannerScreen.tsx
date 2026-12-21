@@ -59,7 +59,8 @@ export function ScannerScreen({ scanner, active, onOpenExchange }: Props) {
         </div>
       </header>
       <p className="shrink-0 border-b border-line bg-surface px-4 py-1.5 text-xs text-muted">
-        Passive checks over traffic ProxyForge has already captured. The scanner never sends a request.
+        Passive checks read traffic ProxyForge has already captured; active scans send traffic at a target you
+        choose. Both report into the findings list below.
       </p>
 
       {scanNote && (
@@ -75,14 +76,18 @@ export function ScannerScreen({ scanner, active, onOpenExchange }: Props) {
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-canvas px-4 py-3">
         <ActiveScanSection active={active} />
+        <p className="mb-3 text-xs text-muted">
+          The passive checks run over traffic ProxyForge has already captured — they never send a request.
+          Findings an active scan produced are marked <span className="text-fg">Active scan</span> in the list.
+        </p>
         {findings.length === 0 ? (
           !loading &&
           !error && (
             <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
               <p className="text-lg font-semibold">No findings yet</p>
               <p className="max-w-md text-muted">
-                Findings appear here as captured traffic is checked. To check everything already in Proxy History,
-                use <span className="text-fg">Scan existing history</span>.
+                Findings appear here as captured traffic is checked and as active scans report. To check
+                everything already in Proxy History, use <span className="text-fg">Scan existing history</span>.
               </p>
             </div>
           )
