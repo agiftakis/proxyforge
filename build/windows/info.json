@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "0.5.0",
-		"product_version": "0.5.0"
+		"file_version": "0.6.0",
+		"product_version": "0.6.0"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "0.5.0",
-			"ProductVersion": "0.5.0",
+			"FileVersion": "0.6.0",
+			"ProductVersion": "0.6.0",
 			"CompanyName": "PeachTree Apps",
 			"FileDescription": "An intercepting HTTP and HTTPS proxy for web security testing",
 			"LegalCopyright": "Copyright (c) 2026 Andrew Giftakis, PeachTree Apps",

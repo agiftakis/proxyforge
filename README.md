@@ -8,7 +8,7 @@ By [PeachTree Apps](https://github.com/agiftakis). Free and open source under th
 
 Landing page: https://www.proxyforge.run
 
-> **Status: in development (v0.5.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, Intercept (requests and responses), Intruder, and the passive scanner are built and verified end to end; the active scanner is still to come.
+> **Status: in development (v0.6.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, Intercept (requests and responses), Intruder, the passive scanner and the active scanner are built; the active scanner's Windows end-to-end verification is the next step.
 
 ## Working now (in development builds)
 
@@ -20,10 +20,10 @@ Landing page: https://www.proxyforge.run
 - **Intercept** — pause live requests, edit them, then forward or drop them (forward all / drop all, auto-drop countdown, send to Repeater); per request, forward and pause its response instead, then edit, forward, or drop the response — a dropped response is recorded in History as a ProxyForge 502
 - **Intruder** — automated fuzzing of request parameters: §...§ payload positions in the request line, headers and body (never the Host header value), Sniper, Battering Ram, Pitchfork and Cluster Bomb attacks, list and number-range payload sets with URL/form encoding, an exact live request count with an extra confirmation above 10,000, concurrency/rate/delay controls, pause and stop (stop cancels sends in flight), and results kept in memory only — never written to the traffic database — with CSV export
 - **Passive scanner** — twelve hand-written Go rules over traffic already captured (missing security headers, cookie flags, dangerous CORS combinations, version banners, cacheable sensitive responses, password fields over plain HTTP, mixed content), run live as traffic is saved and on demand over existing history. Findings persist in the traffic database, deduplicated by host, rule and subject with counts and an example exchange; cookie values are never stored. The scanner only ever reads — it sends nothing
+- **Active scanner** — active scanning powered by the [Nuclei](https://github.com/projectdiscovery/nuclei) engine (v3.11.1, MIT), run as a child process against a single host you name — typed in, or taken from a captured exchange with its session headers. The engine is **not bundled**: on first use the app downloads the pinned official release, verifies the download and the binary against SHA-256 checksums built into the app, and installs it openly in the app-data folder with the Nuclei license alongside; if it later goes missing, the rest of the app is unaffected and the Scanner screen says so and offers to fetch it again. Templates are a curated subset of nuclei-templates v10.5.4 — 11,235 HTTP templates with denial-of-service, intrusive and fuzzing templates excluded and default-login templates present but off unless you opt in for a scan — frozen into the app: templates are never downloaded or updated at runtime, engine update checks and interactsh/OAST are disabled in every run, and scan traffic never passes through ProxyForge's own proxy. Every scan is counted from the templates before it starts, and an estimate over 10,000 requests needs an explicit confirmation, enforced by the service, not just the dialog. Findings share the passive scanner's list and store, marked active with the template's own severity; the template and the matched address are recorded — payload values and raw traffic are never stored
 
 ## Planned
 
-- **Active scanner** *(Phase 6)* — active scanning powered by the [Nuclei](https://github.com/projectdiscovery/nuclei) engine plus ported [ZAP](https://www.zaproxy.org/) scan rules
 - **Signed Windows installer** — free, hosted on GitHub Releases
 
 ## Tech stack
@@ -36,7 +36,7 @@ Landing page: https://www.proxyforge.run
 | Interface | React + TypeScript |
 | Storage | SQLite (local file) |
 | Passive scanner | Hand-written Go rules over captured traffic |
-| Active scanner (planned) | Nuclei library + ported ZAP rules |
+| Active scanner | Nuclei v3.11.1 engine (child process, downloaded and checksum-verified on first use) + curated frozen templates |
 
 ## Security by design
 
@@ -51,7 +51,7 @@ Landing page: https://www.proxyforge.run
 3. **Intercept** — pause, edit, forward and drop live requests and responses *(done)*
 4. **Intruder** — §...§ payload positions, four attack types, payload sets, live counts, memory-only results *(done)*
 5. **Passive scanner** — hand-written Go rules over captured traffic; sends nothing *(done)*
-6. **Active scanner** — Nuclei + ZAP rules
+6. **Active scanner** — Nuclei engine with a curated, frozen template subset; counted before it runs, findings beside the passive ones *(done)*
 7. **Signed Windows installer** + download website (installer hosted on GitHub Releases)
 
 **Planned enhancement (added 2026-12-20):** hex (byte-exact) editing in Intercept and Repeater, plus a "hold anyway" override for responses over the 1 MiB pause cap — so binary bodies such as images can be paused and edited byte for byte, Burp-style, instead of passing through. Until then, oversized and binary responses are never trapped: they pass through untouched with a notice.
