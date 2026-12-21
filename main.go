@@ -40,6 +40,10 @@ func main() {
 	// nothing about it is saved.
 	icpt := newInterceptService()
 
+	// The passive scanner: rules over saved traffic, findings in the same
+	// database. It only ever reads; it sends nothing.
+	scanner := &ScannerService{store: store}
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -55,6 +59,7 @@ func main() {
 			// After ProxyService: Wails shuts services down in reverse order, so
 			// Intercept releases its paused requests first.
 			application.NewService(icpt),
+			application.NewService(scanner),
 			// Last, so it shuts down first: Intruder stops its attacks before
 			// anything else is torn down. It sends through its own
 			// RepeaterService and inherits the sidebar's certificate setting.
@@ -89,9 +94,11 @@ func main() {
 	})
 
 	// Run the intercepting proxy in the background for the lifetime of the app.
-	// Each saved row is pushed to the frontend as it is inserted.
+	// Each saved row is pushed to the frontend as it is inserted, and handed to
+	// the passive scanner, which works in the background off the proxy path.
 	go StartProxy(store, up, icpt, func(e *exchange) {
 		app.Event.Emit(eventTrafficNew, summarize(e))
+		scanner.ScanLive(e)
 	})
 
 	// Run the application. This blocks until the application has been exited.

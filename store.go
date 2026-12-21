@@ -231,6 +231,11 @@ func (s *trafficStore) clear() (int64, error) {
 	if _, err := tx.Exec(`DELETE FROM traffic`); err != nil {
 		return 0, err
 	}
+	// Findings are derived from traffic and point at its rows, so they go too:
+	// a finding whose example exchange no longer exists would be a dead end.
+	if _, err := tx.Exec(`DELETE FROM findings`); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}

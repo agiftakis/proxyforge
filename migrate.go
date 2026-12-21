@@ -10,7 +10,7 @@ import (
 // schemaVersion is the traffic database version this build writes. It is stored in
 // the database's PRAGMA user_version; a database made from the schema constant alone
 // is version 0.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // migrateFailAfterFirstStep, if set, is called after the first ALTER of the version-0
 // step, and an error it returns aborts the migration. Tests only; nil in production.
@@ -53,7 +53,13 @@ func migrate(db *sql.DB) (err error) {
 		// Already current: nothing to change. The deferred ROLLBACK ends the
 		// read-only transaction.
 		return nil
-	case 0:
+	case 0, 1:
+		// Steps below run in order, each guarded by the version it upgrades from.
+	default:
+		return fmt.Errorf("the traffic database was made by a different version of ProxyForge (database version %d; this version understands up to %d), so it was left unchanged", version, schemaVersion)
+	}
+
+	if version == 0 {
 		// Version 0 to 1: History flags for exchanges edited in Intercept.
 		if _, err := conn.ExecContext(ctx, `ALTER TABLE traffic ADD COLUMN request_edited INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("migrate traffic database to version 1: %w", err)
@@ -66,8 +72,18 @@ func migrate(db *sql.DB) (err error) {
 		if _, err := conn.ExecContext(ctx, `ALTER TABLE traffic ADD COLUMN response_edited INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("migrate traffic database to version 1: %w", err)
 		}
-	default:
-		return fmt.Errorf("the traffic database was made by a different version of ProxyForge (database version %d; this version understands up to %d), so it was left unchanged", version, schemaVersion)
+	}
+
+	if version < 2 {
+		// Version 1 to 2: the passive scanner's findings table, and a flag on
+		// each exchange recording whether the scanner has seen it, so a
+		// history backfill never counts an exchange twice.
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE traffic ADD COLUMN scanned INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("migrate traffic database to version 2: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, findingsSchema); err != nil {
+			return fmt.Errorf("migrate traffic database to version 2: %w", err)
+		}
 	}
 
 	// PRAGMA statements take no parameters; schemaVersion is a constant.

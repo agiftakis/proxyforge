@@ -134,6 +134,9 @@ func columns(t *testing.T, db *sql.DB) []string {
 
 var v1Columns = append(slices.Clone(v0Columns), "request_edited", "response_edited")
 
+// v2Columns are the traffic columns once the passive scanner's step has run.
+var v2Columns = append(slices.Clone(v1Columns), "scanned")
+
 func TestMigrateFromV0(t *testing.T) {
 	db := openV0(t)
 	insertV0Rows(t, db)
@@ -149,11 +152,11 @@ func TestMigrateFromV0(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if v := userVersion(t, db); v != 1 {
-		t.Errorf("user_version = %d, want 1", v)
+	if v := userVersion(t, db); v != 2 {
+		t.Errorf("user_version = %d, want 2", v)
 	}
-	if got := columns(t, db); !slices.Equal(got, v1Columns) {
-		t.Errorf("columns = %v, want %v", got, v1Columns)
+	if got := columns(t, db); !slices.Equal(got, v2Columns) {
+		t.Errorf("columns = %v, want %v", got, v2Columns)
 	}
 	var count, nonZero int
 	if err := db.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE request_edited != 0 OR response_edited != 0 OR request_edited IS NULL OR response_edited IS NULL) FROM traffic`).Scan(&count, &nonZero); err != nil {
@@ -180,11 +183,11 @@ func TestMigrateRunsOnce(t *testing.T) {
 	if err := migrate(db); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if v := userVersion(t, db); v != 1 {
-		t.Errorf("user_version = %d, want 1", v)
+	if v := userVersion(t, db); v != 2 {
+		t.Errorf("user_version = %d, want 2", v)
 	}
-	if got := columns(t, db); !slices.Equal(got, v1Columns) {
-		t.Errorf("columns = %v, want %v", got, v1Columns)
+	if got := columns(t, db); !slices.Equal(got, v2Columns) {
+		t.Errorf("columns = %v, want %v", got, v2Columns)
 	}
 	if after := snapshotV0(t, db); !slices.Equal(before, after) {
 		t.Errorf("second migrate changed rows")
@@ -225,13 +228,13 @@ func TestMigrateRollsBackOnFailure(t *testing.T) {
 	if err := migrate(db); err != nil {
 		t.Fatalf("migrate after rollback: %v", err)
 	}
-	if v := userVersion(t, db); v != 1 {
-		t.Errorf("user_version after retry = %d, want 1", v)
+	if v := userVersion(t, db); v != 2 {
+		t.Errorf("user_version after retry = %d, want 2", v)
 	}
 }
 
 func TestMigrateRefusesOtherVersions(t *testing.T) {
-	for _, v := range []string{"2", "-1"} {
+	for _, v := range []string{"3", "-1"} {
 		t.Run(v, func(t *testing.T) {
 			db := openV0(t)
 			insertV0Rows(t, db)
@@ -252,7 +255,7 @@ func TestMigrateRefusesOtherVersions(t *testing.T) {
 			if err := db.QueryRow(`PRAGMA user_version`).Scan(&got); err != nil {
 				t.Fatal(err)
 			}
-			if want := map[string]int{"2": 2, "-1": -1}[v]; got != want {
+			if want := map[string]int{"3": 3, "-1": -1}[v]; got != want {
 				t.Errorf("user_version = %d, want %d", got, want)
 			}
 			if cols := columns(t, db); !slices.Equal(cols, v0Columns) {
@@ -283,11 +286,11 @@ func TestOpenStoreFreshDatabase(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if v := userVersion(t, store.db); v != 1 {
-		t.Errorf("user_version = %d, want 1", v)
+	if v := userVersion(t, store.db); v != 2 {
+		t.Errorf("user_version = %d, want 2", v)
 	}
-	if got := columns(t, store.db); !slices.Equal(got, v1Columns) {
-		t.Errorf("columns = %v, want %v", got, v1Columns)
+	if got := columns(t, store.db); !slices.Equal(got, v2Columns) {
+		t.Errorf("columns = %v, want %v", got, v2Columns)
 	}
 }
 
