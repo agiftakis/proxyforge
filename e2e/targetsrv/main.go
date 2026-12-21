@@ -36,6 +36,15 @@ import (
 // hostile is a response body that would run script if it were ever rendered as HTML.
 const hostile = `<html><body><h1 id="pwn">HOSTILE</h1><img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script></body></html>`
 
+// scannerBad is a login page with nearly everything the passive scanner checks
+// for left wrong: no security headers at all, version banners, a cookie with
+// no flags, a cacheable response, and a password field — over plain HTTP.
+const scannerBad = `<html><head><title>Login</title><script src="http://127.0.0.1:18099/scanner-bad.js"></script></head><body><form method="post"><input type="text" name="u"><input type="password" name="p"></form></body></html>`
+
+// scannerBadTLS is the HTTPS counterpart: no HSTS, no security headers, a
+// flagless cookie, and a cleartext script on an encrypted page (mixed content).
+const scannerBadTLS = `<html><head><title>Secure login</title><script src="http://127.0.0.1:18099/scanner-bad.js"></script></head><body><form method="post"><input type="password" name="p"></form></body></html>`
+
 // recorder appends each request, as JSON lines of its path and base64 raw bytes.
 type recorder struct {
 	mu   sync.Mutex
@@ -76,6 +85,8 @@ func (r *recorder) handle(conn net.Conn) {
 		io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: first event\n\ndata: second event\n\n")
 	case strings.HasPrefix(p, "/hostile"):
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(hostile), hostile)
+	case strings.HasPrefix(p, "/scanner-bad"): // a login page with every passive-scanner mistake
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4.41 (Unix)\r\nX-Powered-By: PHP/7.4.3\r\nSet-Cookie: sessionid=abc123; Path=/\r\nCache-Control: public, max-age=3600\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(scannerBad), scannerBad)
 	default:
 		body := "ok " + req.Method + " " + req.URL.RequestURI()
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Target: yes\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
@@ -143,7 +154,18 @@ func main() {
 	}
 	go func() {
 		srv := &http.Server{
-			Handler:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "secure ok") }),
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/scanner-bad-tls") {
+					// Deliberately misconfigured: no HSTS or security
+					// headers, a cookie with no flags, mixed content.
+					h := w.Header()
+					h.Set("Content-Type", "text/html")
+					h.Set("Set-Cookie", "tlsid=xyz789; Path=/")
+					io.WriteString(w, scannerBadTLS)
+					return
+				}
+				io.WriteString(w, "secure ok")
+			}),
 			TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}},
 		}
 		log.Print(srv.ServeTLS(secure, "", ""))

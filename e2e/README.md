@@ -175,4 +175,5 @@ build output, which git already ignores.
 | `suites/intercept-response.mjs` | Intercept for responses: pausing a response on its way back, forwarding, editing, dropping, and the too-large and event-stream pass-throughs. |
 | `suites/intruder-core.mjs` | Intruder: the four attack types with placement checked at the target, the live count, the Host marker rule, the over-10,000 confirmation, Stop, and results staying out of History. |
 | `suites/proxy-upstream.mjs` | The proxy's upstream certificate switch, its 502 and its warnings. |
+| `suites/scanner-core.mjs` | Passive scanner: findings from deliberately misconfigured HTTP and HTTPS pages, dedupe counts, cookie values never stored, the example link into History, backfill idempotence, and findings surviving a reload. |
 | `targetsrv/` | The local test server (Go, its own `package main`). |
