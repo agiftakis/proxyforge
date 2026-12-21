@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Icon } from "../../components/Icon";
@@ -12,11 +12,19 @@ interface Props {
   onSendToIntruder: (id: number) => Promise<void>;
   /** Whether the proxy is ignoring invalid website certificates. */
   ignoringCertErrors: boolean;
+  /** An exchange another screen asked to open here (a Scanner finding's example). */
+  focusId?: number | null;
 }
 
-export function HistoryScreen({ onSendToRepeater, onSendToIntruder, ignoringCertErrors }: Props) {
+export function HistoryScreen({ onSendToRepeater, onSendToIntruder, ignoringCertErrors, focusId }: Props) {
   const { rows, loading, error, clear } = useTraffic();
   const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  // Another screen (the Scanner) asked to show one exchange: select it, which
+  // opens its detail panel below.
+  useEffect(() => {
+    if (focusId != null) setSelectedId(focusId);
+  }, [focusId]);
   const [confirming, setConfirming] = useState(false);
   const [detailHeight, setDetailHeight] = useState(50); // percent
   const split = useRef<HTMLDivElement>(null);

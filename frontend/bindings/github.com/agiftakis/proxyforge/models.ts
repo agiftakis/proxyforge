@@ -748,6 +748,71 @@ export interface ResponseForwardResult {
 }
 
 /**
+ * ScannerFinding is one deduplicated finding, as the Scanner screen shows it.
+ */
+export interface ScannerFinding {
+    "id": number;
+    "host": string;
+    "ruleId": string;
+
+    /**
+     * medium, low or info
+     */
+    "severity": string;
+
+    "title": string;
+
+    /**
+     * Explanation is the rule's plain-English account of why it matters.
+     */
+    "explanation": string;
+
+    /**
+     * Detail is the newest example's specifics. It never holds a cookie value
+     * or a credential.
+     */
+    "detail": string;
+
+    "count": number;
+
+    /**
+     * exchange timestamps, UTC
+     */
+    "firstSeen": string;
+
+    "lastSeen": string;
+
+    /**
+     * ExampleID is the newest exchange that showed this finding, for opening
+     * in Proxy History.
+     */
+    "exampleId": number;
+
+    /**
+     * Partial means the evidence came from a body that was capped or cut
+     * short, and the finding says so.
+     */
+    "partial": boolean;
+}
+
+/**
+ * ScannerScanResult is ScanHistory's reply: how much work the backfill did.
+ */
+export interface ScannerScanResult {
+    "error": SendError | null;
+
+    /**
+     * Scanned is how many exchanges this call scanned.
+     */
+    "scanned": number;
+
+    /**
+     * Findings is how many rule hits those exchanges produced.
+     */
+    "findings": number;
+}
+
+/**
  * SendError is a readable reason a send failed.
  */
 export interface SendError {

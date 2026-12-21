@@ -5,12 +5,14 @@ import * as InterceptService from "./interceptservice.js";
 import * as IntruderService from "./intruderservice.js";
 import * as ProxyService from "./proxyservice.js";
 import * as RepeaterService from "./repeaterservice.js";
+import * as ScannerService from "./scannerservice.js";
 import * as TrafficService from "./trafficservice.js";
 export {
     InterceptService,
     IntruderService,
     ProxyService,
     RepeaterService,
+    ScannerService,
     TrafficService
 };
 
@@ -42,6 +44,8 @@ export type {
     RawResponse,
     RepeaterResponse,
     ResponseForwardResult,
+    ScannerFinding,
+    ScannerScanResult,
     SendError,
     SendInput,
     SendResult,
