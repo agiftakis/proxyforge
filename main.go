@@ -64,6 +64,11 @@ func main() {
 			// anything else is torn down. It sends through its own
 			// RepeaterService and inherits the sidebar's certificate setting.
 			application.NewService(newIntruderService(up)),
+			// After Intruder, so it shuts down before it: the active
+			// scanner stops any live scan first, so no engine process
+			// outlives the app. Its findings go to the same store the
+			// passive scanner uses.
+			application.NewService(newActiveScanService(store)),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

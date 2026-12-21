@@ -11,8 +11,14 @@ type ScannerFinding struct {
 	ID       int64  `json:"id"`
 	Host     string `json:"host"`
 	RuleID   string `json:"ruleId"`
-	Severity string `json:"severity"` // medium, low or info
+	Severity string `json:"severity"` // critical, high, medium, low, info or unknown
 	Title    string `json:"title"`
+	// Origin is passive (the rules over captured traffic) or active (a
+	// Nuclei template match from a scan the user started).
+	Origin string `json:"origin"`
+	// Subject distinguishes findings of one rule on one host: a cookie or
+	// header name for passive findings, the matched address for active ones.
+	Subject string `json:"subject"`
 	// Explanation is the rule's plain-English account of why it matters.
 	Explanation string `json:"explanation"`
 	// Detail is the newest example's specifics. It never holds a cookie value
@@ -22,7 +28,7 @@ type ScannerFinding struct {
 	FirstSeen string `json:"firstSeen"` // exchange timestamps, UTC
 	LastSeen  string `json:"lastSeen"`
 	// ExampleID is the newest exchange that showed this finding, for opening
-	// in Proxy History.
+	// in Proxy History. Active findings have no exchange: theirs is 0.
 	ExampleID int64 `json:"exampleId"`
 	// Partial means the evidence came from a body that was capped or cut
 	// short, and the finding says so.
@@ -65,7 +71,8 @@ func (s *ScannerService) ListFindings(hostFilter string) []ScannerFinding {
 	for _, f := range rows {
 		out = append(out, ScannerFinding{
 			ID: f.id, Host: f.host, RuleID: f.ruleID, Severity: f.severity,
-			Title: f.title, Explanation: f.explanation, Detail: f.detail,
+			Title: f.title, Origin: f.origin, Subject: f.subject,
+			Explanation: f.explanation, Detail: f.detail,
 			Count: f.count, FirstSeen: f.firstSeen, LastSeen: f.lastSeen,
 			ExampleID: f.exampleID, Partial: f.partial,
 		})

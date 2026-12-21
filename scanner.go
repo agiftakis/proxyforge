@@ -33,12 +33,47 @@ CREATE TABLE IF NOT EXISTS findings (
 	UNIQUE(host, rule_id, subject)
 )`
 
-// Severities, as the Scanner screen shows them. Passive checks rarely justify
-// High, and inflating them would be dishonest, so there is none.
+// findingsV3Schema is the findings table as migration step 3 rebuilds it:
+// the version-2 columns plus origin, with the dedupe key widened to match.
+// A fresh database reaches it by running steps 2 then 3 in migrate.go.
+const findingsV3Schema = `
+CREATE TABLE findings_v3 (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	host        TEXT    NOT NULL,
+	rule_id     TEXT    NOT NULL,
+	subject     TEXT    NOT NULL DEFAULT '',
+	severity    TEXT    NOT NULL, -- critical, high, medium, low, info or unknown
+	title       TEXT    NOT NULL,
+	explanation TEXT    NOT NULL,
+	detail      TEXT    NOT NULL, -- the newest example's specifics, capped
+	count       INTEGER NOT NULL DEFAULT 0,
+	first_seen  TEXT    NOT NULL,
+	last_seen   TEXT    NOT NULL,
+	example_id  INTEGER NOT NULL, -- traffic.id of the newest example exchange; 0 for active findings, which have none
+	partial     INTEGER NOT NULL DEFAULT 0, -- 1 if the evidence came from a partial body
+	origin      TEXT    NOT NULL DEFAULT 'passive', -- passive or active
+	UNIQUE(host, rule_id, subject, origin)
+)`
+
+// Finding origins: where a finding came from. Passive findings are the
+// Phase 5 rules over captured traffic; active findings are the Phase 6
+// Nuclei scanner's template matches.
 const (
-	severityMedium = "medium"
-	severityLow    = "low"
-	severityInfo   = "info"
+	originPassive = "passive"
+	originActive  = "active"
+)
+
+// Severities, as the Scanner screen shows them. Passive checks rarely justify
+// High, and inflating them would be dishonest, so the passive rules use only
+// medium, low and info. Active findings keep Nuclei's own severity, which
+// runs the full range.
+const (
+	severityCritical = "critical"
+	severityHigh     = "high"
+	severityMedium   = "medium"
+	severityLow      = "low"
+	severityInfo     = "info"
+	severityUnknown  = "unknown"
 )
 
 // maxFindingDetail caps a finding's stored detail text.
@@ -76,6 +111,7 @@ type finding struct {
 	lastSeen    string
 	exampleID   int64
 	partial     bool
+	origin      string
 }
 
 var (
@@ -342,15 +378,31 @@ func (s *trafficStore) scanAndRecord(e *exchange) (int, error) {
 	return len(hits), nil
 }
 
-// recordFinding merges one hit into the findings table inside tx: a first
-// sighting inserts the row; a repeat bumps the count and moves last seen and
-// the example to this exchange.
+// recordFinding merges one passive hit into the findings table inside tx: a
+// first sighting inserts the row; a repeat bumps the count and moves last
+// seen and the example to this exchange.
 func recordFinding(tx *sql.Tx, e *exchange, hit findingHit) error {
-	_, err := tx.Exec(`INSERT INTO findings (
+	return upsertFinding(tx, finding{
+		host: e.host, ruleID: hit.ruleID, subject: hit.subject, severity: hit.severity,
+		title: hit.title, explanation: hit.explanation, detail: hit.detail,
+		firstSeen: e.timestamp, lastSeen: e.timestamp, exampleID: e.id,
+		partial: hit.partial, origin: originPassive,
+	})
+}
+
+// upsertFinding merges one finding into the findings table through anything
+// that can run a query (a transaction or the database itself): a first
+// sighting inserts the row with count 1; a repeat of the same host, rule,
+// subject and origin bumps the count and moves last seen, the detail and the
+// example to the newest sighting.
+func upsertFinding(exec interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}, f finding) error {
+	_, err := exec.Exec(`INSERT INTO findings (
 		host, rule_id, subject, severity, title, explanation, detail,
-		count, first_seen, last_seen, example_id, partial
-	) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-	ON CONFLICT(host, rule_id, subject) DO UPDATE SET
+		count, first_seen, last_seen, example_id, partial, origin
+	) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+	ON CONFLICT(host, rule_id, subject, origin) DO UPDATE SET
 		count = count + 1,
 		severity = excluded.severity,
 		title = excluded.title,
@@ -359,9 +411,18 @@ func recordFinding(tx *sql.Tx, e *exchange, hit findingHit) error {
 		last_seen = excluded.last_seen,
 		example_id = excluded.example_id,
 		partial = excluded.partial`,
-		e.host, hit.ruleID, hit.subject, hit.severity, hit.title, hit.explanation, hit.detail,
-		e.timestamp, e.timestamp, e.id, hit.partial)
+		f.host, f.ruleID, f.subject, f.severity, f.title, f.explanation, f.detail,
+		f.firstSeen, f.lastSeen, f.exampleID, f.partial, f.origin)
 	return err
+}
+
+// recordActiveFinding merges one active-scanner (Nuclei) result into the
+// findings table. Active findings have no captured exchange behind them, so
+// their example_id is 0 and their detail names the matched address instead.
+func (s *trafficStore) recordActiveFinding(f finding) error {
+	f.origin = originActive
+	f.exampleID = 0
+	return upsertFinding(s.db, f)
 }
 
 // unscanned returns every exchange the scanner has not seen, oldest first,
@@ -399,13 +460,14 @@ func (s *trafficStore) unscanned() ([]*exchange, error) {
 	return out, nil
 }
 
-// listFindings returns the stored findings, highest severity first, then by
-// host and title. A non-empty hostFilter keeps only hosts containing it
-// (case-insensitive).
+// listFindings returns the stored findings, highest severity first (active
+// findings use Nuclei's full range, so critical and high sort above the
+// passive severities), then by host and title. A non-empty hostFilter keeps
+// only hosts containing it (case-insensitive).
 func (s *trafficStore) listFindings(hostFilter string) ([]*finding, error) {
 	rows, err := s.db.Query(`SELECT id, host, rule_id, subject, severity, title, explanation, detail,
-		count, first_seen, last_seen, example_id, partial FROM findings
-		ORDER BY CASE severity WHEN 'medium' THEN 0 WHEN 'low' THEN 1 ELSE 2 END, host, title, subject`)
+		count, first_seen, last_seen, example_id, partial, origin FROM findings
+		ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'info' THEN 4 ELSE 5 END, host, title, subject`)
 	if err != nil {
 		return nil, err
 	}
@@ -416,7 +478,7 @@ func (s *trafficStore) listFindings(hostFilter string) ([]*finding, error) {
 	for rows.Next() {
 		f := &finding{}
 		if err := rows.Scan(&f.id, &f.host, &f.ruleID, &f.subject, &f.severity, &f.title, &f.explanation,
-			&f.detail, &f.count, &f.firstSeen, &f.lastSeen, &f.exampleID, &f.partial); err != nil {
+			&f.detail, &f.count, &f.firstSeen, &f.lastSeen, &f.exampleID, &f.partial, &f.origin); err != nil {
 			return nil, err
 		}
 		if filter != "" && !strings.Contains(strings.ToLower(f.host), filter) {

@@ -10,7 +10,7 @@ import (
 // schemaVersion is the traffic database version this build writes. It is stored in
 // the database's PRAGMA user_version; a database made from the schema constant alone
 // is version 0.
-const schemaVersion = 2
+const schemaVersion = 3
 
 // migrateFailAfterFirstStep, if set, is called after the first ALTER of the version-0
 // step, and an error it returns aborts the migration. Tests only; nil in production.
@@ -53,7 +53,7 @@ func migrate(db *sql.DB) (err error) {
 		// Already current: nothing to change. The deferred ROLLBACK ends the
 		// read-only transaction.
 		return nil
-	case 0, 1:
+	case 0, 1, 2:
 		// Steps below run in order, each guarded by the version it upgrades from.
 	default:
 		return fmt.Errorf("the traffic database was made by a different version of ProxyForge (database version %d; this version understands up to %d), so it was left unchanged", version, schemaVersion)
@@ -83,6 +83,33 @@ func migrate(db *sql.DB) (err error) {
 		}
 		if _, err := conn.ExecContext(ctx, findingsSchema); err != nil {
 			return fmt.Errorf("migrate traffic database to version 2: %w", err)
+		}
+	}
+
+	if version < 3 {
+		// Version 2 to 3: findings gain an origin — passive (the Phase 5
+		// rules over captured traffic) or active (the Phase 6 Nuclei
+		// scanner) — and the dedupe key grows to include it: the same rule
+		// firing passively and actively on one host is two findings, not
+		// one. SQLite cannot change a table's UNIQUE constraint in place,
+		// so the table is rebuilt around the copied rows.
+		if _, err := conn.ExecContext(ctx, findingsV3Schema); err != nil {
+			return fmt.Errorf("migrate traffic database to version 3: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, `INSERT INTO findings_v3 (
+			id, host, rule_id, subject, severity, title, explanation, detail,
+			count, first_seen, last_seen, example_id, partial, origin
+		) SELECT
+			id, host, rule_id, subject, severity, title, explanation, detail,
+			count, first_seen, last_seen, example_id, partial, 'passive'
+		FROM findings`); err != nil {
+			return fmt.Errorf("migrate traffic database to version 3: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, `DROP TABLE findings`); err != nil {
+			return fmt.Errorf("migrate traffic database to version 3: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE findings_v3 RENAME TO findings`); err != nil {
+			return fmt.Errorf("migrate traffic database to version 3: %w", err)
 		}
 	}
 

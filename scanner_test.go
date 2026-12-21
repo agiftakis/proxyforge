@@ -335,6 +335,9 @@ func TestClearTrafficClearsFindings(t *testing.T) {
 	}
 }
 
+// TestMigrateV1ToV2 builds a version-1 database by hand and checks it
+// migrates cleanly to the current version: the findings table arrives (v2)
+// and gains its origin column (v3) on the way.
 func TestMigrateV1ToV2(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "traffic.db")
 	db, err := openSQLite(path)
@@ -364,8 +367,8 @@ func TestMigrateV1ToV2(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db2.Close()
-	if v := userVersion(t, db2); v != 2 {
-		t.Errorf("user_version = %d, want 2", v)
+	if v := userVersion(t, db2); v != 3 {
+		t.Errorf("user_version = %d, want 3", v)
 	}
 	var name string
 	if err := db2.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'findings'`).Scan(&name); err != nil {

@@ -152,8 +152,8 @@ func TestMigrateFromV0(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if v := userVersion(t, db); v != 2 {
-		t.Errorf("user_version = %d, want 2", v)
+	if v := userVersion(t, db); v != 3 {
+		t.Errorf("user_version = %d, want 3", v)
 	}
 	if got := columns(t, db); !slices.Equal(got, v2Columns) {
 		t.Errorf("columns = %v, want %v", got, v2Columns)
@@ -183,8 +183,8 @@ func TestMigrateRunsOnce(t *testing.T) {
 	if err := migrate(db); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if v := userVersion(t, db); v != 2 {
-		t.Errorf("user_version = %d, want 2", v)
+	if v := userVersion(t, db); v != 3 {
+		t.Errorf("user_version = %d, want 3", v)
 	}
 	if got := columns(t, db); !slices.Equal(got, v2Columns) {
 		t.Errorf("columns = %v, want %v", got, v2Columns)
@@ -228,13 +228,13 @@ func TestMigrateRollsBackOnFailure(t *testing.T) {
 	if err := migrate(db); err != nil {
 		t.Fatalf("migrate after rollback: %v", err)
 	}
-	if v := userVersion(t, db); v != 2 {
-		t.Errorf("user_version after retry = %d, want 2", v)
+	if v := userVersion(t, db); v != 3 {
+		t.Errorf("user_version after retry = %d, want 3", v)
 	}
 }
 
 func TestMigrateRefusesOtherVersions(t *testing.T) {
-	for _, v := range []string{"3", "-1"} {
+	for _, v := range []string{"4", "-1"} {
 		t.Run(v, func(t *testing.T) {
 			db := openV0(t)
 			insertV0Rows(t, db)
@@ -255,7 +255,7 @@ func TestMigrateRefusesOtherVersions(t *testing.T) {
 			if err := db.QueryRow(`PRAGMA user_version`).Scan(&got); err != nil {
 				t.Fatal(err)
 			}
-			if want := map[string]int{"3": 3, "-1": -1}[v]; got != want {
+			if want := map[string]int{"4": 4, "-1": -1}[v]; got != want {
 				t.Errorf("user_version = %d, want %d", got, want)
 			}
 			if cols := columns(t, db); !slices.Equal(cols, v0Columns) {
@@ -286,8 +286,8 @@ func TestOpenStoreFreshDatabase(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if v := userVersion(t, store.db); v != 2 {
-		t.Errorf("user_version = %d, want 2", v)
+	if v := userVersion(t, store.db); v != 3 {
+		t.Errorf("user_version = %d, want 3", v)
 	}
 	if got := columns(t, store.db); !slices.Equal(got, v2Columns) {
 		t.Errorf("columns = %v, want %v", got, v2Columns)
