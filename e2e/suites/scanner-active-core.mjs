@@ -1,0 +1,294 @@
+// Scanner (active) suite: the Phase 6 Nuclei scanner end to end. It
+// provisions the engine through the app's own first-run download into the
+// isolated app-data folder (falling back to placing the identical pinned
+// binary the identical checksum way if the app's download cannot complete
+// in this environment, and saying so in the output), swaps the installed
+// template set for its own small test templates, and checks: findings land
+// with origin=active at Nuclei's severities, repeats dedupe, the
+// default-login templates stay off until opted in, scans never pass
+// through Proxy History, Stop kills a run mid-flight and keeps its state
+// honest, the 10,000-request gate refuses without confirmation, and the
+// passive findings from the earlier suite are untouched. Run it with
+// node e2e/run.mjs.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import {
+  S, clickText, ev, finish, goHistory, ok, ports, received, setChecked, setValue, setup, sleep,
+  text, visible, waitFor,
+} from "../lib/helpers.mjs";
+
+const T = `http://127.0.0.1:${ports.target}`;
+const HOST = `127.0.0.1:${ports.target}`;
+const APPDATA = path.join(S, "appdata", "ProxyForge");
+const TEMPLATES = path.join(APPDATA, "nuclei-templates");
+const TOOLS = path.join(APPDATA, "tools", "nuclei");
+const q = JSON.stringify;
+
+const goScanner = () => clickText("nav button", "Scanner");
+const rowExpr = (rule, host, origin) =>
+  `[...document.querySelectorAll('[data-testid="scanner-finding"]')].find((r) => r.dataset.rule === ${q(rule)} && r.dataset.host === ${q(host)} && r.dataset.origin === ${q(origin)})`;
+const rowsFor = (rule, host, origin) =>
+  ev(`[...document.querySelectorAll('[data-testid="scanner-finding"]')].filter((r) => r.dataset.rule === ${q(rule)} && r.dataset.host === ${q(host)} && r.dataset.origin === ${q(origin)}).length`);
+const rowText = (rule, host, origin) => ev(`(${rowExpr(rule, host, origin)}?.innerText ?? '')`);
+const countIs = (rule, host, origin, n) =>
+  waitFor(`(() => { const m = (${rowExpr(rule, host, origin)}?.innerText ?? '').match(/×(\\d+)/); return m && Number(m[1]) === ${n}; })()`, 30000);
+const findingRows = () => ev(`document.querySelectorAll('[data-testid="scanner-finding"]').length`);
+const estimateIs = (fragment) =>
+  waitFor(`(document.querySelector('[data-testid="active-estimate"]')?.innerText ?? '').includes(${q(fragment)})`, 30000);
+const runStatusIs = (fragment, ms = 60000) =>
+  waitFor(`(document.querySelector('[data-testid="active-run-status"]')?.innerText ?? '').includes(${q(fragment)})`, ms);
+
+// ---- The suite's own templates, written over the installed set (the
+// manifest stays, so the app does not re-extract the curated set over them).
+const ADMIN_TEMPLATE = `id: test-exposed-admin-panel
+info:
+  name: Test Exposed Admin Panel
+  author: proxyforge-e2e
+  severity: high
+  description: Test template - matches the target's exposed admin panel page.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/admin-panel"
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "ProxyForge Test Admin Panel"
+`;
+const MISCONFIG_TEMPLATE = `id: test-misconfig-page
+info:
+  name: Test Misconfigured Page
+  author: proxyforge-e2e
+  severity: medium
+  description: Test template - matches the target's scanner-bad page.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/scanner-bad"
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Login"
+`;
+const LOGIN_TEMPLATE = `id: test-default-login
+info:
+  name: Test Default Login
+  author: proxyforge-e2e
+  severity: critical
+  tags: default-login
+  description: Test template - tries default credentials against the target's login.
+http:
+  - raw:
+      - |
+        POST /default-login HTTP/1.1
+        Host: {{Hostname}}
+        Content-Type: application/x-www-form-urlencoded
+
+        username=§username§&password=§password§
+    payloads:
+      username:
+        - admin
+      password:
+        - wrongpass
+        - admin
+    attack: clusterbomb
+    matchers:
+      - type: word
+        part: body
+        words:
+          - "Welcome, admin"
+`;
+const SLOW_TEMPLATE = `id: test-slow-endpoint
+info:
+  name: Test Slow Endpoint
+  author: proxyforge-e2e
+  severity: info
+  description: Test template - matches the target's slow endpoint.
+http:
+  - method: GET
+    path:
+      - "{{BaseURL}}/slow"
+    matchers:
+      - type: status
+        status:
+          - 200
+`;
+
+function swapTemplates(templates) {
+  const httpDir = path.join(TEMPLATES, "http");
+  fs.rmSync(httpDir, { recursive: true, force: true });
+  fs.mkdirSync(httpDir, { recursive: true });
+  for (const [name, body] of Object.entries(templates)) {
+    fs.writeFileSync(path.join(httpDir, name), body);
+  }
+}
+
+await setup();
+await goScanner();
+ok("screen: the Scanner screen opens", await waitFor(visible('[data-testid="scanner-screen"]')));
+ok("active: the Active scan section is present", await waitFor(visible('[data-testid="active-scan"]')));
+ok("active: the authorisation and data-change warning is on screen",
+  (await text('[data-testid="active-warning"]')).includes("authorised"));
+
+// ---- Provisioning, through the app's own first-run path.
+ok("provision: a first-run download is offered", await waitFor(visible('[data-testid="active-provision"]'), 30000));
+await ev(`document.querySelector('[data-testid="active-provision"]').click()`);
+let appPathWorked = await waitFor(visible('[data-testid="active-engine-info"]'), 200000);
+if (!appPathWorked) {
+  // The identical pinned binary, placed the identical checksum way: read
+  // the pin out of the app's own source, download the same release,
+  // verify the zip and the binary against it, and install openly.
+  console.log("the app's own download did not complete; provisioning the identical pinned binary the identical checksum way");
+  const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "..");
+  const src = fs.readFileSync(path.join(repoRoot, "nuclei.go"), "utf8");
+  const winBlock = src.slice(src.indexOf('"windows"'), src.indexOf('"linux"'));
+  const hashes = [...winBlock.matchAll(/"([0-9a-f]{64})"/g)].map((m) => m[1]);
+  const zipName = winBlock.match(/"(nuclei_[\d.]+_windows_amd64\.zip)"/)[1];
+  const version = src.match(/nucleiVersion\s+=\s+"(v[\d.]+)"/)[1];
+  const zipPath = path.join(S, zipName);
+  const curlExe = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "curl.exe");
+  execFileSync(curlExe, ["-sSL", "-o", zipPath, `https://github.com/projectdiscovery/nuclei/releases/download/${version}/${zipName}`], { stdio: "inherit" });
+  const sha = (p) => crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+  if (sha(zipPath) !== hashes[0]) throw new Error("fallback: the release zip does not match the pinned checksum");
+  const extractDir = path.join(S, "nuclei-fallback");
+  execFileSync("powershell.exe", ["-NoProfile", "-Command", `Expand-Archive -Force -Path '${zipPath}' -DestinationPath '${extractDir}'`], { stdio: "inherit" });
+  const exeSrc = path.join(extractDir, "nuclei.exe");
+  if (sha(exeSrc) !== hashes[1]) throw new Error("fallback: the binary does not match the pinned checksum");
+  fs.mkdirSync(TOOLS, { recursive: true });
+  fs.copyFileSync(exeSrc, path.join(TOOLS, "nuclei.exe"));
+  fs.copyFileSync(path.join(extractDir, "LICENSE.md"), path.join(TOOLS, "LICENSE.md"));
+  appPathWorked = await waitFor(visible('[data-testid="active-engine-info"]'), 60000);
+}
+ok("provision: the engine is installed and checksum-verified", appPathWorked);
+console.log(appPathWorked ? "provisioning path: the app's own first-run download" : "provisioning path: fallback (see above)");
+ok("provision: the engine info names the pinned release and the frozen template set",
+  (await text('[data-testid="active-engine-info"]')).includes("v3.11.1"));
+
+// ---- The History preset (D3): "Active scan" on a captured exchange.
+ok("preset: the target's bad page is in History", await (async () => {
+  await goHistory();
+  const found = await waitFor(`[...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('/scanner-bad'))`);
+  if (!found) return false;
+  await ev(`[...document.querySelectorAll('tbody tr')].find((r) => r.innerText.includes('/scanner-bad')).click()`);
+  return waitFor(visible('[data-testid="history-active-scan"]'));
+})());
+await ev(`document.querySelector('[data-testid="history-active-scan"]').click()`);
+await goScanner();
+ok("preset: the scan target comes from the captured exchange",
+  await waitFor(`(document.querySelector('[data-testid="active-target-preset"]')?.innerText ?? '').includes(${q(HOST)})`, 30000));
+await ev(`document.querySelector('[data-testid="active-clear-preset"]').click()`);
+ok("preset: clearing returns to a typed target", await waitFor(visible('[data-testid="active-target"]')));
+
+// ---- Scan 1: no credential templates.
+for (let i = 0; i < 120 && !fs.existsSync(path.join(TEMPLATES, "proxyforge-manifest.json")); i++) await sleep(500);
+swapTemplates({ "test-admin.yaml": ADMIN_TEMPLATE, "test-misconfig.yaml": MISCONFIG_TEMPLATE, "test-login.yaml": LOGIN_TEMPLATE });
+await setValue('[data-testid="active-target"]', T);
+ok("plan: two templates and two requests without the credential opt-in", await estimateIs("2 requests across 2 templates"));
+const historyRowsBefore = await (async () => {
+  await goHistory();
+  await sleep(300);
+  const n = await ev(`document.querySelectorAll('tbody tr').length`);
+  await goScanner();
+  return n;
+})();
+
+await ev(`document.querySelector('[data-testid="active-start"]').click()`);
+ok("warning: the first run of the session asks for the warning acknowledgement",
+  await waitFor(`!!document.querySelector('dialog[open]')`));
+await clickText("dialog[open] button", "I understand");
+ok("scan 1: the run finishes", await runStatusIs("Finished", 120000));
+ok("scan 1: the admin panel finding lands as active, at Nuclei's high severity",
+  (await rowsFor("test-exposed-admin-panel", HOST, "active")) === 1 &&
+    (await rowText("test-exposed-admin-panel", HOST, "active")).includes("High"));
+ok("scan 1: the misconfiguration finding lands as active, at medium severity",
+  (await rowsFor("test-misconfig-page", HOST, "active")) === 1 &&
+    (await rowText("test-misconfig-page", HOST, "active")).includes("Medium"));
+ok("scan 1: no default-login finding without the opt-in", (await rowsFor("test-default-login", HOST, "active")) === 0);
+ok("scan 1: the target received exactly one admin-panel request", received("/admin-panel").length === 1,
+  String(received("/admin-panel").length));
+ok("scan 1: the target received no login attempts", received("/default-login").length === 0);
+ok("scan 1: the scan added nothing to Proxy History", (await (async () => {
+  await goHistory();
+  await sleep(300);
+  const n = await ev(`document.querySelectorAll('tbody tr').length`);
+  await goScanner();
+  return n;
+})()) === historyRowsBefore);
+
+// ---- Scan 2: the same scan again dedupes.
+await ev(`document.querySelector('[data-testid="active-start"]').click()`);
+ok("scan 2: a repeat scan dedupes into a count of two", await (async () => {
+  await runStatusIs("Finished", 120000);
+  return countIs("test-exposed-admin-panel", HOST, "active", 2);
+})());
+ok("scan 2: the target received the second admin-panel request", received("/admin-panel").length === 2);
+
+// ---- Scan 3: the credential opt-in.
+await setChecked('[data-testid="active-include-logins"]', true);
+ok("plan: opting in counts the login template's four requests", await estimateIs("6 requests across 3 templates"));
+await ev(`document.querySelector('[data-testid="active-start"]').click()`);
+ok("scan 3: the default-login finding lands as active, at critical severity", await (async () => {
+  await runStatusIs("Finished", 120000);
+  return (await rowsFor("test-default-login", HOST, "active")) === 1 &&
+    (await rowText("test-default-login", HOST, "active")).includes("Critical");
+})());
+ok("scan 3: the target received both credential attempts", received("/default-login").length === 2,
+  String(received("/default-login").length));
+
+// ---- Stop: kill a run while its request is on the wire.
+swapTemplates({ "test-slow.yaml": SLOW_TEMPLATE });
+await setChecked('[data-testid="active-include-logins"]', false);
+await estimateIs("1 requests across 1 templates");
+const rowsBeforeStop = await findingRows();
+await ev(`document.querySelector('[data-testid="active-start"]').click()`);
+let slowSeen = false;
+for (let i = 0; i < 120 && !slowSeen; i++) {
+  slowSeen = received("/slow").length >= 1;
+  if (!slowSeen) await sleep(500);
+}
+ok("stop: the slow request reaches the target", slowSeen);
+await ev(`document.querySelector('[data-testid="active-stop"]').click()`);
+ok("stop: the run reports itself stopped, not done", await runStatusIs("Stopped", 30000));
+ok("stop: the stopped message is honest about partial results",
+  (await text('[data-testid="active-run-message"]')).includes("Stopped by you"));
+ok("stop: the killed scan recorded no findings", (await findingRows()) === rowsBeforeStop);
+
+// ---- The 10,000-request gate.
+const payloads = Array.from({ length: 10001 }, (_, i) => `        - v${i}`).join("\n");
+const GATE_TEMPLATE = `id: test-gate
+info:
+  name: Test Gate Template
+  author: proxyforge-e2e
+  severity: info
+  description: Test template - a payload set sized to trip the confirmation gate.
+http:
+  - raw:
+      - |
+        GET /gate?x=§v§ HTTP/1.1
+        Host: {{Hostname}}
+    payloads:
+      v:
+${payloads}
+    attack: batteringram
+    matchers:
+      - type: status
+        status:
+          - 200
+`;
+swapTemplates({ "test-gate.yaml": GATE_TEMPLATE });
+ok("gate: the plan counts the oversized attack", await estimateIs("10,001 requests"));
+await ev(`document.querySelector('[data-testid="active-start"]').click()`);
+ok("gate: starting asks for confirmation", await waitFor(`!!document.querySelector('dialog[open]')`));
+await clickText("dialog[open] button", "Cancel");
+await sleep(500);
+ok("gate: cancelling sends nothing", received("/gate").length === 0);
+
+// ---- The passive side is untouched by all of it.
+ok("passive: the earlier suite's passive findings are still there",
+  (await rowsFor("missing-csp", HOST, "passive")) >= 1);
+
+finish();

@@ -27,6 +27,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -44,6 +45,15 @@ const scannerBad = `<html><head><title>Login</title><script src="http://127.0.0.
 // scannerBadTLS is the HTTPS counterpart: no HSTS, no security headers, a
 // flagless cookie, and a cleartext script on an encrypted page (mixed content).
 const scannerBadTLS = `<html><head><title>Secure login</title><script src="http://127.0.0.1:18099/scanner-bad.js"></script></head><body><form method="post"><input type="password" name="p"></form></body></html>`
+
+// adminPanel is a deliberately exposed admin panel, for the active scanner
+// suite's test template to find.
+const adminPanel = `<html><head><title>Admin</title></head><body><h1>ProxyForge Test Admin Panel</h1><form method="post" action="/admin-panel"><input type="text" name="username"><input type="password" name="password"></form></body></html>`
+
+// loginForm is the default-login endpoint's form; the endpoint accepts
+// exactly one credential pair (admin/admin), like a device that shipped
+// with its factory password unchanged.
+const loginForm = `<html><head><title>Sign in</title></head><body><form method="post" action="/default-login"><input type="text" name="username"><input type="password" name="password"><input type="submit" value="Sign in"></form></body></html>`
 
 // recorder appends each request, as JSON lines of its path and base64 raw bytes.
 type recorder struct {
@@ -66,7 +76,9 @@ func (r *recorder) handle(conn net.Conn) {
 	if err != nil {
 		return
 	}
-	io.Copy(io.Discard, req.Body)
+	// The body is read in full (the raw recording above includes it), and
+	// kept: the default-login endpoint answers according to what was posted.
+	body, _ := io.ReadAll(req.Body)
 	r.record(req.URL.RequestURI(), raw.Bytes())
 
 	switch p := req.URL.Path; {
@@ -87,6 +99,22 @@ func (r *recorder) handle(conn net.Conn) {
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(hostile), hostile)
 	case strings.HasPrefix(p, "/scanner-bad"): // a login page with every passive-scanner mistake
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4.41 (Unix)\r\nX-Powered-By: PHP/7.4.3\r\nSet-Cookie: sessionid=abc123; Path=/\r\nCache-Control: public, max-age=3600\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(scannerBad), scannerBad)
+	case strings.HasPrefix(p, "/admin-panel"): // an exposed admin panel, for the active scanner suite
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(adminPanel), adminPanel)
+	case strings.HasPrefix(p, "/default-login"): // a login that still accepts its factory credentials
+		if req.Method == http.MethodPost {
+			form, _ := url.ParseQuery(string(body))
+			reply := "Access denied."
+			if form.Get("username") == "admin" && form.Get("password") == "admin" {
+				reply = "Welcome, admin — you are signed in."
+			}
+			fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(reply), reply)
+		} else {
+			fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(loginForm), loginForm)
+		}
+	case strings.HasPrefix(p, "/slow"): // answers after a long pause, so a scan can be stopped mid-run
+		time.Sleep(15 * time.Second)
+		io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 7\r\nConnection: close\r\n\r\nslow ok")
 	default:
 		body := "ok " + req.Method + " " + req.URL.RequestURI()
 		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Target: yes\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", len(body), body)
