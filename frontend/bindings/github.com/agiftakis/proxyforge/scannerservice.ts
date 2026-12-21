@@ -3,7 +3,9 @@
 
 /**
  * ScannerService is the passive scanner: hand-written rules over traffic
- * ProxyForge has already captured. It only ever reads; it sends nothing.
+ * ProxyForge has already captured. It reads stored exchanges and writes
+ * findings — it has no way to send a request, and never will in this phase;
+ * sending is the active scanner's job (Phase 6).
  * @module
  */
 
@@ -19,15 +21,27 @@ import * as $models from "./models.js";
  * ListFindings returns the stored findings, highest severity first. A
  * non-empty host filter keeps only hosts containing it.
  */
-export function ListFindings(hostFilter: string): $CancellablePromise<$models.ScannerFinding[]> {
+export function ListFindings(hostFilter: string): $CancellablePromise<$models.ScannerFinding[] | null> {
     return $Call.ByID(2751940781, hostFilter);
 }
 
 /**
  * ScanHistory scans every exchange the live hook has not seen — everything
  * captured before the scanner existed, plus anything it missed — and merges
- * the results into the findings table.
+ * the results into the findings table. Exchanges are claimed as they are
+ * scanned, so running it again scans nothing twice.
  */
-export function ScanHistory(): $CancellablePromise<$models.ScannerScanResult> {
+export function ScanHistory(): $CancellablePromise<$models.ScannerScanResult | null> {
     return $Call.ByID(353753422);
+}
+
+/**
+ * ScanLive scans one freshly saved exchange. It is called from the proxy's
+ * saved-row hook, which must not block, so the work runs in the background:
+ * scanning can never slow or break forwarding. A failure is only logged — a
+ * missed scan leaves the exchange unclaimed, where a later history scan
+ * picks it up.
+ */
+export function ScanLive(e: $models.exchange | null): $CancellablePromise<void> {
+    return $Call.ByID(2741711380, e);
 }

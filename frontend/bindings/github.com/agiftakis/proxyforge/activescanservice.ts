@@ -39,8 +39,8 @@ export function GetEngineStatus(): $CancellablePromise<$models.NucleiEngineStatu
  * target. It is the preview the confirmation gate and the Start button
  * both stand on.
  */
-export function PlanActiveScan(input: $models.ActiveScanInput): $CancellablePromise<$models.ActiveScanPlanResult> {
-    return $Call.ByID(1612522230, input);
+export function PlanActiveScan($in: $models.ActiveScanInput): $CancellablePromise<$models.ActiveScanPlanResult | null> {
+    return $Call.ByID(1612522230, $in);
 }
 
 /**
@@ -57,8 +57,8 @@ export function ProvisionNuclei(): $CancellablePromise<$models.NucleiEngineStatu
  * carries the user's confirmation: the check lives here, not only in the
  * dialog, exactly as Intruder's gate does.
  */
-export function StartActiveScan(input: $models.ActiveScanInput): $CancellablePromise<$models.ActiveScanStartResult> {
-    return $Call.ByID(2658549905, input);
+export function StartActiveScan($in: $models.ActiveScanInput): $CancellablePromise<$models.ActiveScanStartResult | null> {
+    return $Call.ByID(2658549905, $in);
 }
 
 /**
