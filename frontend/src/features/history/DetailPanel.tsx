@@ -14,10 +14,12 @@ interface Props {
   onSendToRepeater: (id: number) => Promise<void>;
   /** Opens a copy of the request in Intruder. Rejects with the reason if it can't be. */
   onSendToIntruder: (id: number) => Promise<void>;
+  /** Opens the Scanner with this exchange's host as the active-scan target. */
+  onActiveScan: (id: number) => void;
 }
 
 /** The full request and response, side by side. */
-export function DetailPanel({ id, onClose, onSendToRepeater, onSendToIntruder }: Props) {
+export function DetailPanel({ id, onClose, onSendToRepeater, onSendToIntruder, onActiveScan }: Props) {
   const { detail, error } = useTrafficDetail(id);
   const [repeaterError, setRepeaterError] = useState<{ id: number; message: string } | null>(null);
   const [intruderError, setIntruderError] = useState<{ id: number; message: string } | null>(null);
@@ -65,6 +67,10 @@ export function DetailPanel({ id, onClose, onSendToRepeater, onSendToIntruder }:
             <Button variant="ghost" className="h-6 px-1.5" disabled={opening} onClick={sendToIntruder}>
               <Icon name="intruder" className="size-3.5" />
               Send to Intruder
+            </Button>
+            <Button variant="ghost" className="h-6 px-1.5" data-testid="history-active-scan" onClick={() => onActiveScan(summary.id)}>
+              <Icon name="scanner" className="size-3.5" />
+              Active scan
             </Button>
           </>
         }

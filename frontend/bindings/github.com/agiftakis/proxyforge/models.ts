@@ -748,6 +748,172 @@ export interface ResponseForwardResult {
 }
 
 /**
+ * ActiveScanInput is one scan as the user configured it.
+ */
+export interface ActiveScanInput {
+    /**
+     * TargetURL is the target as typed, for a fresh scan. Ignored when
+     * ExchangeID is set.
+     */
+    "targetUrl": string;
+
+    /**
+     * ExchangeID, when non-zero, scans a captured exchange's host with
+     * that exchange's session headers (cookies, authorization) as context.
+     */
+    "exchangeId": number;
+
+    /**
+     * IncludeDefaultLogins opts into the credential-guessing templates
+     * for this scan. Off by default, always.
+     */
+    "includeDefaultLogins": boolean;
+
+    /**
+     * Concurrency is templates in parallel, 1–50. Zero means the default.
+     */
+    "concurrency": number;
+
+    /**
+     * RateLimit caps requests per second. Zero means no explicit cap.
+     */
+    "rateLimit": number;
+
+    /**
+     * DelayMs asks for a delay between requests, in milliseconds. Nuclei
+     * has no delay flag; it is honoured as an equivalent rate cap (see
+     * scanOptions.effectiveRateLimit).
+     */
+    "delayMs": number;
+
+    /**
+     * MaxMinutes bounds the whole scan. Zero means the default.
+     */
+    "maxMinutes": number;
+
+    /**
+     * Confirmed is the user's explicit confirmation of a scan estimated
+     * over the confirmation limit. The service refuses without it, the
+     * same gate Intruder has.
+     */
+    "confirmed": boolean;
+}
+
+/**
+ * ActiveScanPlanResult is PlanActiveScan's reply: the count preview.
+ */
+export interface ActiveScanPlanResult {
+    "error": SendError | null;
+
+    /**
+     * Templates is how many templates the scan would load.
+     */
+    "templates": number;
+
+    /**
+     * Requests is the estimated request count for the one target.
+     */
+    "requests": number;
+
+    /**
+     * Approx is true when the estimate could not be counted exactly.
+     */
+    "approx": boolean;
+
+    "target": string;
+    "host": string;
+}
+
+/**
+ * ActiveScanRunStatus is a scan run's progress, polled by the frontend.
+ */
+export interface ActiveScanRunStatus {
+    /**
+     * State is idle, running, done, stopped or failed.
+     */
+    "state": string;
+
+    "runId": string;
+    "target": string;
+    "host": string;
+
+    /**
+     * Estimated is the plan's request count for this run.
+     */
+    "estimated": number;
+
+    /**
+     * Found is how many findings the run has recorded so far.
+     */
+    "found": number;
+
+    /**
+     * RFC 3339; empty until a run starts
+     */
+    "startedAt": string;
+
+    /**
+     * RFC 3339; empty while a run is live
+     */
+    "finishedAt": string;
+
+    "message": string;
+
+    /**
+     * CommandLine is the exact engine command this run was started with,
+     * shown in the UI: what ran is never a secret from the user.
+     */
+    "commandLine": string;
+}
+
+/**
+ * ActiveScanStartResult is StartActiveScan's reply.
+ */
+export interface ActiveScanStartResult {
+    "error": SendError | null;
+    "runId": string;
+
+    /**
+     * Total is the estimated request count; the confirmation dialog
+     * needs the exact figure when the start was refused for size.
+     */
+    "total": number;
+}
+
+/**
+ * NucleiEngineStatus is the engine's provisioning state, for the Scanner
+ * screen: whether the pinned Nuclei is installed and verified, and what
+ * the frozen template set is.
+ */
+export interface NucleiEngineStatus {
+    /**
+     * State is missing, downloading, ready or failed.
+     */
+    "state": string;
+
+    "message": string;
+
+    /**
+     * EngineVersion is the pinned Nuclei release, installed or not.
+     */
+    "engineVersion": string;
+
+    /**
+     * TemplatesVersion and TemplateCount describe the curated set the app
+     * ships and installs locally; templates are never downloaded.
+     */
+    "templatesVersion": string;
+
+    "templateCount": number;
+    "credentialTemplates": number;
+
+    /**
+     * Path is where the engine binary lives (or will live).
+     */
+    "path": string;
+}
+
+/**
  * ScannerFinding is one deduplicated finding, as the Scanner screen shows it.
  */
 export interface ScannerFinding {
@@ -756,11 +922,23 @@ export interface ScannerFinding {
     "ruleId": string;
 
     /**
-     * medium, low or info
+     * critical, high, medium, low, info or unknown
      */
     "severity": string;
 
     "title": string;
+
+    /**
+     * Origin is passive (the rules over captured traffic) or active (a
+     * Nuclei template match from a scan the user started).
+     */
+    "origin": string;
+
+    /**
+     * Subject distinguishes findings of one rule on one host: a cookie or
+     * header name for passive findings, the matched address for active ones.
+     */
+    "subject": string;
 
     /**
      * Explanation is the rule's plain-English account of why it matters.
@@ -784,7 +962,7 @@ export interface ScannerFinding {
 
     /**
      * ExampleID is the newest exchange that showed this finding, for opening
-     * in Proxy History.
+     * in Proxy History. Active findings have no exchange: theirs is 0.
      */
     "exampleId": number;
 

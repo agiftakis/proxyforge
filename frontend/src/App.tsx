@@ -10,6 +10,7 @@ import { ScannerScreen } from './features/scanner/ScannerScreen'
 import { useIntercept } from './hooks/useIntercept'
 import { useIntruder } from './hooks/useIntruder'
 import { isDraftEdited, useRepeater } from './hooks/useRepeater'
+import { useActiveScan } from './hooks/useActiveScan'
 import { useScanner } from './hooks/useScanner'
 import { useUpstreamCerts } from './hooks/useUpstreamCerts'
 
@@ -24,6 +25,9 @@ function App() {
   const intruder = useIntruder();
   // The passive scanner's findings, filter and scan state.
   const scanner = useScanner(section === 'scanner');
+  // The active scanner's engine, draft and run — also kept here, so a scan
+  // keeps running while other screens are open.
+  const activeScan = useActiveScan(section === 'scanner');
   // An exchange the Scanner screen asked to show in Proxy History.
   const [historyFocusId, setHistoryFocusId] = useState<number | null>(null);
   // A request waiting for the user to confirm it may replace an edited one.
@@ -62,6 +66,12 @@ function App() {
     setSection('history');
   }, []);
 
+  // Points Active Scan at a captured exchange and opens the Scanner.
+  const sendToActiveScan = useCallback((id: number) => {
+    activeScan.applyPreset(id);
+    setSection('scanner');
+  }, [activeScan.applyPreset]);
+
   // Every screen stays mounted, so history keeps updating and keeps its selection.
   // Intercept comes last in the DOM, after the screens the e2e suites query by order.
   return (
@@ -74,7 +84,7 @@ function App() {
       />
       <main className="flex min-w-0 flex-1 flex-col">
         <div className={section === 'history' ? 'contents' : 'hidden'}>
-          <HistoryScreen onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} ignoringCertErrors={upstreamCerts.ignoring} focusId={historyFocusId} />
+          <HistoryScreen onSendToRepeater={sendToRepeater} onSendToIntruder={sendToIntruder} onActiveScan={sendToActiveScan} ignoringCertErrors={upstreamCerts.ignoring} focusId={historyFocusId} />
         </div>
         <div className={section === 'repeater' ? 'contents' : 'hidden'}>
           <RepeaterScreen repeater={repeater} active={section === 'repeater'} onOpenHistory={() => setSection('history')} />
@@ -86,7 +96,7 @@ function App() {
           <IntruderScreen intruder={intruder} onOpenHistory={() => setSection('history')} />
         </div>
         <div className={section === 'scanner' ? 'contents' : 'hidden'}>
-          <ScannerScreen scanner={scanner} onOpenExchange={openExchange} />
+          <ScannerScreen scanner={scanner} active={activeScan} onOpenExchange={openExchange} />
         </div>
       </main>
 

@@ -10,13 +10,15 @@ import { TrafficTable } from "./TrafficTable";
 interface Props {
   onSendToRepeater: (id: number) => Promise<void>;
   onSendToIntruder: (id: number) => Promise<void>;
+  /** Opens the Scanner with an exchange as the active-scan target. */
+  onActiveScan: (id: number) => void;
   /** Whether the proxy is ignoring invalid website certificates. */
   ignoringCertErrors: boolean;
   /** An exchange another screen asked to open here (a Scanner finding's example). */
   focusId?: number | null;
 }
 
-export function HistoryScreen({ onSendToRepeater, onSendToIntruder, ignoringCertErrors, focusId }: Props) {
+export function HistoryScreen({ onSendToRepeater, onSendToIntruder, onActiveScan, ignoringCertErrors, focusId }: Props) {
   const { rows, loading, error, clear } = useTraffic();
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
@@ -86,7 +88,7 @@ export function HistoryScreen({ onSendToRepeater, onSendToIntruder, ignoringCert
               className="h-1 shrink-0 cursor-row-resize bg-line transition-colors hover:bg-accent/60 active:bg-accent"
             />
             <div className="min-h-0 shrink-0" style={{ height: `${detailHeight}%` }}>
-              <DetailPanel id={selectedId} onClose={closeDetail} onSendToRepeater={onSendToRepeater} onSendToIntruder={onSendToIntruder} />
+              <DetailPanel id={selectedId} onClose={closeDetail} onSendToRepeater={onSendToRepeater} onSendToIntruder={onSendToIntruder} onActiveScan={onActiveScan} />
             </div>
           </>
         )}
