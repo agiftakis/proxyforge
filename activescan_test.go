@@ -523,3 +523,107 @@ func TestMigrationV3KeepsPassiveFindings(t *testing.T) {
 		t.Fatalf("active and passive findings merged or vanished: %+v", rows)
 	}
 }
+
+// TestPlanActiveScanFromCapturedExchange covers the History preset's
+// backend link (fix round 2): a plan built from a captured exchange's id
+// must resolve to that exchange's origin as the target — the typed-target
+// plans were covered, this one was not, and it is the link the e2e preset
+// check stands on.
+func TestPlanActiveScanFromCapturedExchange(t *testing.T) {
+	fakeHome(t)
+	store := testStore(t)
+	status := 200
+	e := &exchange{
+		timestamp: "2026-12-21T03:00:00.000Z", method: "GET",
+		url: "http://127.0.0.1:18099/scanner-bad", host: "127.0.0.1:18099",
+		status:     &status,
+		reqHeader:  http.Header{"Cookie": {"sessionid=abc"}, "User-Agent": {"curl/8.23.0"}},
+		respHeader: http.Header{"Content-Type": {"text/html"}},
+		respBody:   []byte("<html></html>"),
+	}
+	if err := store.save(e); err != nil {
+		t.Fatal(err)
+	}
+	if e.id == 0 {
+		t.Fatal("save did not assign an exchange id")
+	}
+	svc := newActiveScanService(store)
+	dir := waitForTemplates(t)
+	replaceTemplates(t, dir, map[string]string{"small.yaml": `
+id: small
+info: {name: Small, severity: info, tags: test}
+http:
+  - method: GET
+    path: ["{{BaseURL}}/one"]
+`})
+
+	plan := svc.PlanActiveScan(ActiveScanInput{ExchangeID: e.id})
+	if plan.Error != nil {
+		t.Fatalf("plan from a captured exchange: %s", plan.Error.Message)
+	}
+	if plan.Target != "http://127.0.0.1:18099" {
+		t.Errorf("plan target = %q, want the exchange's origin %q", plan.Target, "http://127.0.0.1:18099")
+	}
+	if plan.Host != "127.0.0.1:18099" {
+		t.Errorf("plan host = %q, want %q", plan.Host, "127.0.0.1:18099")
+	}
+	if plan.Templates != 1 || plan.Requests != 1 {
+		t.Errorf("plan = %d templates / %d requests, want 1 / 1", plan.Templates, plan.Requests)
+	}
+
+	// A start built from the same exchange resolves the same target and
+	// carries the exchange's session headers as the scan's context.
+	target, host, headers, err := svc.resolveTarget(ActiveScanInput{ExchangeID: e.id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target != "http://127.0.0.1:18099" || host != "127.0.0.1:18099" {
+		t.Errorf("resolveTarget = %q / %q, want the exchange's origin and host", target, host)
+	}
+	joined := strings.Join(headers, "\n")
+	if !strings.Contains(joined, "Cookie: sessionid=abc") {
+		t.Errorf("session headers lost the captured cookie: %q", joined)
+	}
+}
+
+// TestNucleiArgsCredentialOptIn pins the credential opt-in's engine wiring
+// (fix round 2): opted in, the credential tags are an include set and are
+// absent from the exclusions; opted out, they are excluded and nothing is
+// included. The always-excluded tags are excluded either way.
+func TestNucleiArgsCredentialOptIn(t *testing.T) {
+	argAfter := func(args []string, flag string) string {
+		for i, a := range args {
+			if a == flag && i+1 < len(args) {
+				return args[i+1]
+			}
+		}
+		return ""
+	}
+	hasFlag := func(args []string, flag string) bool {
+		for _, a := range args {
+			if a == flag {
+				return true
+			}
+		}
+		return false
+	}
+
+	in := nucleiArgs(scanOptions{Target: "http://target.test", Concurrency: 10, MaxMinutes: 30, IncludeCreds: true}, "/tpl", "/tmp/out.jsonl")
+	if got := argAfter(in, "-itags"); !strings.Contains(got, "default-login") {
+		t.Errorf("opted in: -itags = %q, want the credential tags included", got)
+	}
+	if got := argAfter(in, "-etags"); strings.Contains(got, "default-login") || strings.Contains(got, "creds-stuffing") {
+		t.Errorf("opted in: -etags = %q, credential tags must not be excluded", got)
+	}
+	if got := argAfter(in, "-etags"); !strings.Contains(got, "dos") {
+		t.Errorf("opted in: -etags = %q, want the always-excluded tags kept", got)
+	}
+
+	out := nucleiArgs(scanOptions{Target: "http://target.test", Concurrency: 10, MaxMinutes: 30, IncludeCreds: false}, "/tpl", "/tmp/out.jsonl")
+	if hasFlag(out, "-itags") {
+		t.Errorf("opted out: args %v must not include -itags", out)
+	}
+	if got := argAfter(out, "-etags"); !strings.Contains(got, "default-login") || !strings.Contains(got, "dos") {
+		t.Errorf("opted out: -etags = %q, want credential and always-excluded tags", got)
+	}
+}

@@ -210,8 +210,15 @@ ok("preset: the target's bad page is in History", await (async () => {
 })());
 await ev(`document.querySelector('[data-testid="history-active-scan"]').click()`);
 await goScanner();
-ok("preset: the scan target comes from the captured exchange",
-  await waitFor(`(document.querySelector('[data-testid="active-target-preset"]')?.innerText ?? '').includes(${q(HOST)})`, 30000));
+// The preset span renders the plan's resolved target, so the plan must
+// settle first (its estimate line, or its error line if the plan failed).
+// Wait for that, then read the span — by textContent, which does not
+// depend on layout. If this still fails, the check reports what the
+// screen actually showed, so the failure locates itself.
+await waitFor(`!!document.querySelector('[data-testid="active-estimate"]') || !!document.querySelector('[data-testid="active-plan-error"]')`, 30000);
+const presetShown = await waitFor(`(document.querySelector('[data-testid="active-target-preset"]')?.textContent ?? '').includes(${q(HOST)})`, 30000);
+ok("preset: the scan target comes from the captured exchange", presetShown,
+  presetShown ? "" : `span=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-target-preset"]')?.textContent ?? '')`))} estimate=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-estimate"]')?.textContent ?? '')`))} planError=${JSON.stringify(await ev(`(document.querySelector('[data-testid="active-plan-error"]')?.textContent ?? '')`))}`);
 await ev(`document.querySelector('[data-testid="active-clear-preset"]').click()`);
 ok("preset: clearing returns to a typed target", await waitFor(visible('[data-testid="active-target"]')));
 
@@ -233,12 +240,15 @@ ok("warning: the first run of the session asks for the warning acknowledgement",
   await waitFor(`!!document.querySelector('dialog[open]')`));
 await clickText("dialog[open] button", "I understand");
 ok("scan 1: the run finishes", await runStatusIs("Finished", 120000));
+// The findings list refreshes on a 3-second poll while the run status
+// flips within a second of the engine exiting, so finding assertions
+// must wait for the row, not sample it once — an instant sample races
+// the poll and can miss findings the database already holds (scan 2's
+// waiting dedupe check proved they land).
 ok("scan 1: the admin panel finding lands as active, at Nuclei's high severity",
-  (await rowsFor("test-exposed-admin-panel", HOST, "active")) === 1 &&
-    (await rowText("test-exposed-admin-panel", HOST, "active")).includes("High"));
+  await waitFor(`(() => { const r = ${rowExpr("test-exposed-admin-panel", HOST, "active")}; return !!r && r.innerText.includes("High"); })()`, 30000));
 ok("scan 1: the misconfiguration finding lands as active, at medium severity",
-  (await rowsFor("test-misconfig-page", HOST, "active")) === 1 &&
-    (await rowText("test-misconfig-page", HOST, "active")).includes("Medium"));
+  await waitFor(`(() => { const r = ${rowExpr("test-misconfig-page", HOST, "active")}; return !!r && r.innerText.includes("Medium"); })()`, 30000));
 ok("scan 1: no default-login finding without the opt-in", (await rowsFor("test-default-login", HOST, "active")) === 0);
 ok("scan 1: the target received exactly one admin-panel request", received("/admin-panel").length === 1,
   String(received("/admin-panel").length));
@@ -259,14 +269,25 @@ ok("scan 2: a repeat scan dedupes into a count of two", await (async () => {
 })());
 ok("scan 2: the target received the second admin-panel request", received("/admin-panel").length === 2);
 
-// ---- Scan 3: the credential opt-in.
+// ---- Scan 3: the credential opt-in. The login template makes TWO
+// requests, not four: clusterbomb multiplies its payload sets, one
+// username × two passwords (the same count the target-side check below
+// expects: two credential attempts). With it, the plan is 4 requests
+// across 3 templates — an earlier version of this suite expected 6,
+// which no correct count can produce.
 await setChecked('[data-testid="active-include-logins"]', true);
-ok("plan: opting in counts the login template's four requests", await estimateIs("6 requests across 3 templates"));
+ok("plan: opting in counts the login template's two requests", await estimateIs("4 requests across 3 templates"));
 await ev(`document.querySelector('[data-testid="active-start"]').click()`);
 ok("scan 3: the default-login finding lands as active, at critical severity", await (async () => {
-  await runStatusIs("Finished", 120000);
-  return (await rowsFor("test-default-login", HOST, "active")) === 1 &&
-    (await rowText("test-default-login", HOST, "active")).includes("Critical");
+  // This must be scan 3's own run, not scan 2's stale status: its
+  // command line carries the credential opt-in (-itags with the
+  // credential tags), and its finished status reports this run's
+  // estimate — 4 requests, where scan 2's said 2.
+  const cmdOk = await waitFor(`(document.querySelector('[data-testid="active-command"]')?.textContent ?? '').includes("-itags")`, 30000);
+  if (!cmdOk) return false;
+  const finished = await waitFor(`(document.querySelector('[data-testid="active-run-status"]')?.textContent ?? '').includes("estimated 4 requests")`, 120000);
+  if (!finished) return false;
+  return waitFor(`(() => { const r = ${rowExpr("test-default-login", HOST, "active")}; return !!r && r.innerText.includes("Critical"); })()`, 30000);
 })());
 ok("scan 3: the target received both credential attempts", received("/default-login").length === 2,
   String(received("/default-login").length));
