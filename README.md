@@ -2,13 +2,13 @@
 
 **Intercept. Replay. Fuzz. Scan.**
 
-ProxyForge is a free, local-first HTTP intercepting proxy for penetration testers, now in development. Capture HTTP/HTTPS traffic, read it in a live history table, inspect request and response detail, pause and edit live traffic in Intercept, resend requests in Repeater, and fuzz request parameters in Intruder — with scanning on the roadmap.
+ProxyForge is a free, local-first HTTP intercepting proxy for penetration testers, now in development. Capture HTTP/HTTPS traffic, read it in a live history table, inspect request and response detail, pause and edit live traffic in Intercept, resend requests in Repeater, and fuzz request parameters in Intruder — with a passive scanner now in development.
 
 By [PeachTree Apps](https://github.com/agiftakis). Free and open source under the MIT license.
 
 Landing page: https://www.proxyforge.run
 
-> **Status: in development (v0.4.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, Intercept (requests and responses), and Intruder are built and verified end to end; the scanner is still to come.
+> **Status: in development (v0.4.0).** There is no public installer yet. The proxy core, SQLite traffic persistence, live traffic UI, Repeater, Intercept (requests and responses), and Intruder are built and verified end to end; the passive scanner is in development.
 
 ## Working now (in development builds)
 
@@ -22,7 +22,8 @@ Landing page: https://www.proxyforge.run
 
 ## Planned
 
-- **Scanner** — passive and active scanning powered by the [Nuclei](https://github.com/projectdiscovery/nuclei) engine plus ported [ZAP](https://www.zaproxy.org/) scan rules
+- **Passive scanner** *(in development — Phase 5)* — hand-written Go checks over traffic ProxyForge has already captured: missing security headers, cookie flags, dangerous CORS combinations, version banners and more, deduplicated by host and rule. It only ever reads stored exchanges; it never sends a request
+- **Active scanner** *(Phase 6)* — active scanning powered by the [Nuclei](https://github.com/projectdiscovery/nuclei) engine plus ported [ZAP](https://www.zaproxy.org/) scan rules
 - **Signed Windows installer** — free, hosted on GitHub Releases
 
 ## Tech stack
@@ -34,7 +35,8 @@ Landing page: https://www.proxyforge.run
 | Desktop shell | [Wails v3](https://wails.io/) (WebView2 on Windows) |
 | Interface | React + TypeScript |
 | Storage | SQLite (local file) |
-| Scanner (planned) | Nuclei library + ported ZAP rules |
+| Passive scanner | Hand-written Go rules over captured traffic (in development) |
+| Active scanner (planned) | Nuclei library + ported ZAP rules |
 
 ## Security by design
 
@@ -48,7 +50,7 @@ Landing page: https://www.proxyforge.run
 2. **Repeater** — plus proxy upstream chaining *(done)*
 3. **Intercept** — pause, edit, forward and drop live requests and responses *(done)*
 4. **Intruder** — §...§ payload positions, four attack types, payload sets, live counts, memory-only results *(done)*
-5. **Passive scanner**
+5. **Passive scanner** — hand-written Go rules over captured traffic; sends nothing *(in development)*
 6. **Active scanner** — Nuclei + ZAP rules
 7. **Signed Windows installer** + download website (installer hosted on GitHub Releases)
 
