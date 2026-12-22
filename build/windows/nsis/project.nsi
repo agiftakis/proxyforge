@@ -33,6 +33,10 @@ Unicode true
 ####
 ## Include the wails tools
 ####
+# Pin the installer version here (project file wins over the generated
+# wails_tools.nsh default, which went stale at 0.2.0). Keep in step with
+# build/config.yml and build/windows/info.json at each release.
+!define INFO_PRODUCTVERSION "0.6.0"
 !include "wails_tools.nsh"
 
 # The version information for this two must consist of 4 parts
@@ -106,6 +110,17 @@ Section "uninstall"
     !insertmacro wails.setShellContext
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+
+    # ProxyForge's own data lives in the per-user folder %APPDATA%\ProxyForge
+    # (traffic database, settings, CA private key, downloaded scan engine).
+    # The install scope is "machine", so switch to the current user's shell
+    # context to resolve $APPDATA to that user's Roaming folder.
+    SetShellVarContext current
+    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "Also delete ProxyForge's local data?$\n$\nThis permanently deletes the ProxyForge folder in your AppData: the traffic database, settings, the ProxyForge CA private key and the downloaded scan engine.$\n$\nChoose No if you plan to reinstall and want to keep your traffic history." IDNO pf_keep_data
+        RMDir /r "$APPDATA\ProxyForge"
+    pf_keep_data:
+    MessageBox MB_OK|MB_ICONINFORMATION "One manual step: if you added the ProxyForge CA to the Windows trust store, uninstalling does not remove it.$\n$\nTo remove it, open certmgr.msc, go to Trusted Root Certification Authorities, then Certificates, and delete the 'ProxyForge CA' certificate."
+    !insertmacro wails.setShellContext
 
     RMDir /r $INSTDIR
 

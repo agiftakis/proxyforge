@@ -14,7 +14,7 @@
     !define INFO_PRODUCTNAME "ProxyForge"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "0.2.0"
+    !define INFO_PRODUCTVERSION "0.6.0"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "Copyright (c) 2026 Andrew Giftakis, PeachTree Apps"
